@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run format:check && npm run lint && npm test && npm run build"
+    "check": "npm run format:check && npm run lint && npm test && npm run build",
+    "api:generate": "openapi-ts"
   },
   "dependencies": {
     "@angular/common": "22.2.7",
@@ -29,6 +30,7 @@
     "@angular/build": "22.2.8",
     "@angular/cli": "22.2.8",
     "@angular/compiler-cli": "22.2.7",
+    "@hey-api/openapi-ts": "0.99.0",
     "@testing-library/angular": "^19.6.0",
     "@testing-library/dom": "^10.4.2",
     "@vitest/coverage-v8": "^5.1.2",
@@ -47,5 +49,9 @@
     "@parcel/watcher": false,
     "lmdb": false,
     "msgpackr-extract": false
+  },
+  "overrides": {
+    "js-yaml": "4.3.3",
+    "cross-spawn": "7.1.2"
   }
 }
