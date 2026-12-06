@@ -48,7 +48,8 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "coverage": true,
-            "coverageReporters": ["text-summary", "lcov"]
+            "coverageReporters": ["text-summary", "lcov"],
+            "coverageExclude": ["src/app/api/**"]
           }
         }
       }
