@@ -39,3 +39,5 @@ The rules for all Pixora repositories live in the hub (https://github.com/Jaouad
 5. **Every screen that loads data has loading, empty and error states, and works with the keyboard.** No tokens or personal data in `localStorage`.
 
 ## Lessons
+
+<!-- finalize-task adds one line per mistake made twice in this repo: the rule, then the two PRs. -->

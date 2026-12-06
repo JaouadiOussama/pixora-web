@@ -1,18 +1,18 @@
-FROM node:26-alpine AS build
+# The build output is plain static files, so the build stage runs on the runner's own platform
+# (no QEMU) even when the image is built for arm64 too.
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine
+FROM nginxinc/nginx-unprivileged:mainline-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 # The base image is rebuilt rarely: pick up fixed Alpine packages so the Trivy scan stays clean.
-# The base pins nginx and its modules (unused here) to one version, so drop the modules and the pin.
 USER root
-RUN apk del --no-cache nginx-module-geoip nginx-module-image-filter nginx-module-njs nginx-module-xslt \
-    && apk add --no-cache --upgrade nginx \
-    && apk upgrade --no-cache
-USER nginx
+RUN apk upgrade --no-cache
+# A numeric user, so that Kubernetes runAsNonRoot can check it. 101 is the base image's nginx user.
+USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/pixora-web/browser /usr/share/nginx/html
 EXPOSE 8080
