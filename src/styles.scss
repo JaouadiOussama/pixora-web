@@ -1,0 +1,43 @@
+/*
+ * Pixora brand. These values are the same as the Keycloak login theme's palette
+ * (hub: keycloak/themes/pixora/login/resources/css/pixora.css), so the app and the login page
+ * look alike. Change them in both places together.
+ */
+:root {
+  --pixora-primary: #6d28d9;
+  --pixora-primary-hover: #5b21b6;
+  --pixora-ink: #1f1b2e;
+  --pixora-muted: #5b5670;
+  --pixora-surface: #ffffff;
+  --pixora-background: #f5f3ff;
+  --pixora-border: #8a84a3;
+  --pixora-error: #b42318;
+  --pixora-font: Inter, 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--pixora-background);
+  color: var(--pixora-ink);
+  font-family: var(--pixora-font);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pixora-primary);
+  outline-offset: 2px;
+}
+
+.button {
+  padding: 0.75rem 2rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--pixora-primary);
+  color: var(--pixora-surface);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--pixora-primary-hover);
+  }
+}

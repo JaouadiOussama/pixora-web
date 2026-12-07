@@ -1,3 +1,18 @@
 import { Routes } from '@angular/router';
+import { authGuard } from './core/auth/auth-guard';
 
-export const routes: Routes = [];
+export const routes: Routes = [
+  {
+    path: 'welcome',
+    title: 'Welcome to Pixora',
+    loadComponent: () => import('./welcome/welcome').then((m) => m.Welcome),
+  },
+  {
+    path: '',
+    pathMatch: 'full',
+    title: 'Pixora',
+    canActivate: [authGuard],
+    loadComponent: () => import('./start/start').then((m) => m.Start),
+  },
+  { path: '**', redirectTo: '' },
+];
