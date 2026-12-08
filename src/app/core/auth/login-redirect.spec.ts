@@ -13,4 +13,15 @@ describe('LoginRedirect', () => {
 
     expect(assign).toHaveBeenCalledExactlyOnceWith('/oauth2/authorization/keycloak');
   });
+
+  it('navigates the whole page to the gateway sign-up entry', () => {
+    const assign = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DOCUMENT, useValue: { location: { assign } } }],
+    });
+
+    TestBed.inject(LoginRedirect).startSignUp();
+
+    expect(assign).toHaveBeenCalledExactlyOnceWith('/oauth2/signup/keycloak');
+  });
 });

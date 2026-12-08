@@ -22,6 +22,10 @@ import { Logo } from '../shared/ui/logo';
     app-logo {
       --logo-height: 4rem;
     }
+    .actions {
+      display: flex;
+      gap: 1rem;
+    }
     p {
       margin: 0;
       color: var(--pixora-muted);
@@ -31,7 +35,10 @@ import { Logo } from '../shared/ui/logo';
     <section>
       <h1><app-logo /></h1>
       <p>Share your photos with the people you care about.</p>
-      <button type="button" class="button" (click)="login.start()">Log in</button>
+      <div class="actions">
+        <button type="button" class="button" (click)="login.start()">Log in</button>
+        <button type="button" class="button" (click)="login.startSignUp()">Sign up</button>
+      </div>
     </section>
   `,
 })

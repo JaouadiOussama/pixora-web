@@ -10,7 +10,7 @@ const user = { id: 'u-1', username: 'ada', email: 'ada@example.com' };
 const problem = { title: 'Unauthorized', status: 401, code: 'UNAUTHORIZED' };
 
 async function setup() {
-  const login = { start: vi.fn() };
+  const login = { start: vi.fn(), startSignUp: vi.fn() };
   const view = await render(App, {
     providers: [
       provideApi(),
@@ -58,5 +58,32 @@ describe('routes', () => {
     expect(login.start).toHaveBeenCalledOnce();
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByRole('banner')).toBeNull();
+  });
+
+  it('shows the username and email on the account page for a signed-in user', async () => {
+    const { http, router } = await setup();
+
+    const navigation = router.navigateByUrl('/account');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'My account' })).toBeTruthy();
+    expect(screen.getByText('ada', { selector: 'dd' })).toBeTruthy();
+    expect(screen.getByText('ada@example.com')).toBeTruthy();
+  });
+
+  it('starts the login and shows no account details when the visitor is signed out', async () => {
+    const { http, router, login } = await setup();
+
+    const navigation = router.navigateByUrl('/account');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(problem, {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    await navigation;
+
+    expect(login.start).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.queryByText('ada@example.com')).toBeNull();
   });
 });
