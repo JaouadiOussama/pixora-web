@@ -20,6 +20,14 @@ import { Auth } from '../auth/auth';
     a {
       display: inline-block;
     }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+    }
+    p {
+      margin: 0;
+    }
     .username {
       font-weight: 600;
     }
@@ -28,9 +36,12 @@ import { Auth } from '../auth/auth';
     @if (auth.user(); as user) {
       <header>
         <a routerLink="/"><app-logo /></a>
-        <p>
-          Signed in as <span class="username">{{ user.username }}</span>
-        </p>
+        <nav aria-label="Account">
+          <p>
+            Signed in as <span class="username">{{ user.username }}</span>
+          </p>
+          <a routerLink="/account">My account</a>
+        </nav>
       </header>
     }
   `,
