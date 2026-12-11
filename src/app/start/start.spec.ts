@@ -11,4 +11,12 @@ describe('Start', () => {
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('ada');
   });
+
+  it('shows nothing private once there is no user', async () => {
+    await render(Start, {
+      providers: [{ provide: Auth, useValue: { user: signal(null) } }],
+    });
+
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
 });

@@ -14,10 +14,12 @@ import { Auth } from '../core/auth/auth';
     }
   `,
   template: `
-    <section>
-      <h1>Welcome, {{ auth.user()?.username }}</h1>
-      <p>Your feed will show up here soon.</p>
-    </section>
+    @if (auth.user(); as user) {
+      <section>
+        <h1>Welcome, {{ user.username }}</h1>
+        <p>Your feed will show up here soon.</p>
+      </section>
+    }
   `,
 })
 export class Start {
