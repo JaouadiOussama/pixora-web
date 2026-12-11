@@ -2,19 +2,33 @@ import { HttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideApi } from '../provide-api';
+import { Auth } from './auth';
 import { LoginRedirect } from './login-redirect';
 
 function setup() {
-  const login = { start: vi.fn() };
+  const calls: string[] = [];
+  const login = {
+    start: vi.fn(() => {
+      calls.push('login');
+    }),
+  };
+  const auth = {
+    clear: vi.fn(() => {
+      calls.push('clear');
+    }),
+  };
   TestBed.configureTestingModule({
     providers: [
       provideApi(),
       provideHttpClientTesting(),
       { provide: LoginRedirect, useValue: login },
+      { provide: Auth, useValue: auth },
     ],
   });
   return {
     login,
+    auth,
+    calls,
     http: TestBed.inject(HttpClient),
     controller: TestBed.inject(HttpTestingController),
   };
@@ -26,11 +40,11 @@ describe('unauthorizedInterceptor', () => {
   });
 
   function failWith(url: string, status: number) {
-    const { login, http, controller } = setup();
+    const { login, auth, calls, http, controller } = setup();
     const failed = vi.fn();
     http.get(url).subscribe({ error: failed });
     controller.expectOne(url).flush({}, { status, statusText: 'Error' });
-    return { login, failed };
+    return { login, auth, calls, failed };
   }
 
   it('starts login when any /api call answers 401', () => {
@@ -38,6 +52,13 @@ describe('unauthorizedInterceptor', () => {
 
     expect(login.start).toHaveBeenCalledOnce();
     expect(failed).toHaveBeenCalledOnce();
+  });
+
+  it('clears the current user before starting login, so nothing private stays on screen', () => {
+    const { auth, calls } = failWith('/api/v1/posts', 401);
+
+    expect(auth.clear).toHaveBeenCalledOnce();
+    expect(calls).toEqual(['clear', 'login']);
   });
 
   it('lets other errors through without starting login', () => {
@@ -48,7 +69,10 @@ describe('unauthorizedInterceptor', () => {
   });
 
   it('ignores a 401 from a URL outside /api', () => {
-    expect(failWith('/elsewhere', 401).login.start).not.toHaveBeenCalled();
+    const { login, auth } = failWith('/elsewhere', 401);
+
+    expect(login.start).not.toHaveBeenCalled();
+    expect(auth.clear).not.toHaveBeenCalled();
   });
 
   it('leaves a 401 from /api/v1/me to the auth state', () => {

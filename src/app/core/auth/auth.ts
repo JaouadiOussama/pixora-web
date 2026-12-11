@@ -25,4 +25,10 @@ export class Auth {
     this.#user.set(null);
     this.#status.set(response?.status === 401 ? 'anonymous' : 'unavailable');
   }
+
+  /** Forgets the user, so nothing private is shown once the session is known to be gone. */
+  clear(): void {
+    this.#user.set(null);
+    this.#status.set('anonymous');
+  }
 }

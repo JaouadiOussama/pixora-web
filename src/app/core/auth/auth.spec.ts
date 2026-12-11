@@ -64,6 +64,16 @@ describe('Auth', () => {
     expect(auth.user()).toBeNull();
     expect(auth.status()).toBe('anonymous');
   });
+
+  it('forgets the user when cleared', async () => {
+    await loadAnsweredWith(user);
+
+    auth.clear();
+
+    expect(auth.user()).toBeNull();
+    expect(auth.signedIn()).toBe(false);
+    expect(auth.status()).toBe('anonymous');
+  });
 });
 
 describe('provideAuth', () => {

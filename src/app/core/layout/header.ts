@@ -2,8 +2,9 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Logo } from '../../shared/ui/logo';
 import { Auth } from '../auth/auth';
+import { Logout } from '../auth/logout';
 
-/** The app header: the logo and the signed-in username. It renders nothing for a visitor. */
+/** The app header: the logo, the signed-in username and Log out. It renders nothing for a visitor. */
 @Component({
   selector: 'app-header',
   imports: [Logo, RouterLink],
@@ -28,6 +29,10 @@ import { Auth } from '../auth/auth';
     p {
       margin: 0;
     }
+    button {
+      font: inherit;
+      cursor: pointer;
+    }
     .username {
       font-weight: 600;
     }
@@ -41,6 +46,7 @@ import { Auth } from '../auth/auth';
             Signed in as <span class="username">{{ user.username }}</span>
           </p>
           <a routerLink="/account">My account</a>
+          <button type="button" (click)="logout.start()">Log out</button>
         </nav>
       </header>
     }
@@ -48,4 +54,5 @@ import { Auth } from '../auth/auth';
 })
 export class Header {
   protected readonly auth = inject(Auth);
+  protected readonly logout = inject(Logout);
 }
