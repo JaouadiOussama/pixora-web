@@ -4,7 +4,7 @@ import { Logo } from '../../shared/ui/logo';
 import { Auth } from '../auth/auth';
 import { Logout } from '../auth/logout';
 
-/** The app header: the logo, the signed-in username and Log out. It renders nothing for a visitor. */
+/** The app header: logo, signed-in username and Log out. Nothing for a visitor. */
 @Component({
   selector: 'app-header',
   imports: [Logo, RouterLink],
