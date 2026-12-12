@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { render, screen } from '@testing-library/angular';
 import { provideApi } from '../provide-api';
+import { Auth } from './auth';
 import { authGuard } from './auth-guard';
 import { LoginRedirect } from './login-redirect';
 
@@ -30,7 +31,12 @@ async function setup() {
     ],
   });
   const injector = view.fixture.debugElement.injector;
-  return { login, http: injector.get(HttpTestingController), router: injector.get(Router) };
+  return {
+    login,
+    auth: injector.get(Auth),
+    http: injector.get(HttpTestingController),
+    router: injector.get(Router),
+  };
 }
 
 describe('authGuard', () => {
@@ -78,13 +84,39 @@ describe('authGuard', () => {
     expect(login.start).not.toHaveBeenCalled();
   });
 
-  it('does not ask /api/v1/me again once the user is known', async () => {
+  it('asks /api/v1/me again on every navigation to a guarded page', async () => {
     const { http, router } = await visitAnsweredWith(user);
     await router.navigateByUrl('/');
 
-    await router.navigateByUrl('/private');
+    const navigation = router.navigateByUrl('/private');
+    (await nextMeRequest(http)).flush(user);
+    await navigation;
 
-    http.expectNone('/api/v1/me');
     expect(await screen.findByText('Your private photos')).toBeTruthy();
+  });
+
+  it('starts login and shows no private content when the session ended after the user was known', async () => {
+    const { http, router, login, auth } = await visitAnsweredWith(user);
+    await router.navigateByUrl('/');
+
+    const navigation = router.navigateByUrl('/private');
+    (await nextMeRequest(http)).flush(problem, { status: 401, statusText: 'Unauthorized' });
+    await navigation;
+
+    expect(screen.queryByText('Your private photos')).toBeNull();
+    expect(auth.user()).toBeNull();
+    expect(login.start).toHaveBeenCalledOnce();
+  });
+
+  it('renders nothing and does not start login when the recheck finds /api/v1/me unavailable', async () => {
+    const { http, router, login } = await visitAnsweredWith(user);
+    await router.navigateByUrl('/');
+
+    const navigation = router.navigateByUrl('/private');
+    (await nextMeRequest(http)).flush(problem, { status: 503, statusText: 'Service Unavailable' });
+    await navigation;
+
+    expect(screen.queryByText('Your private photos')).toBeNull();
+    expect(login.start).not.toHaveBeenCalled();
   });
 });
