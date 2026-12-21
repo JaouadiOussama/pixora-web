@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses } from './types.gen';
+import type { GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetUserProfileData, GetUserProfileErrors, GetUserProfileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -32,5 +32,25 @@ export const getCurrentUser = <ThrowOnError extends boolean = false>(options?: O
             type: 'apiKey'
         }],
     url: '/api/v1/me',
+    ...options
+});
+
+/**
+ * Get a user's profile by username
+ *
+ * Returns the public profile of any user to any signed-in user: every account is public in v1.
+ * The username in the path is matched **ignoring capitals**, so `Sara.K` returns the profile of
+ * `sara.k`, and the response always carries the username in lower case. Any value that matches
+ * no account gets `404`, including one the sign-up rules would never allow: the parameter has no
+ * `pattern`, so the answer is never `400`.
+ *
+ */
+export const getUserProfile = <ThrowOnError extends boolean = false>(options: Options<GetUserProfileData, ThrowOnError>): RequestResult<GetUserProfileResponses, GetUserProfileErrors, ThrowOnError> => (options.client ?? client).get<GetUserProfileResponses, GetUserProfileErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/users/{username}',
     ...options
 });
