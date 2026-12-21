@@ -29,11 +29,18 @@ describe('Header', () => {
     expect(screen.getByRole('link', { name: 'My account' }).getAttribute('href')).toBe('/account');
   });
 
+  it('links to the profile of the signed-in user', async () => {
+    await renderHeader({ username: 'ada' });
+
+    expect(screen.getByRole('link', { name: 'My profile' }).getAttribute('href')).toBe('/u/ada');
+  });
+
   it('renders nothing when nobody is signed in', async () => {
     await renderHeader(null);
 
     expect(screen.queryByRole('banner')).toBeNull();
     expect(screen.queryByRole('link', { name: 'My account' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'My profile' })).toBeNull();
   });
 
   it('shows a Log out button to a signed-in user', async () => {

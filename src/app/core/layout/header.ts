@@ -4,7 +4,7 @@ import { Logo } from '../../shared/ui/logo';
 import { Auth } from '../auth/auth';
 import { Logout } from '../auth/logout';
 
-/** The app header: logo, signed-in username and Log out. Nothing for a visitor. */
+/** The app header: logo, signed-in username, My profile, My account and Log out. Nothing for a visitor. */
 @Component({
   selector: 'app-header',
   imports: [Logo, RouterLink],
@@ -45,6 +45,7 @@ import { Logout } from '../auth/logout';
           <p>
             Signed in as <span class="username">{{ user.username }}</span>
           </p>
+          <a [routerLink]="['/u', user.username]">My profile</a>
           <a routerLink="/account">My account</a>
           <button type="button" (click)="logout.start()">Log out</button>
         </nav>

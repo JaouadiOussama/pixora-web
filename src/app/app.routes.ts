@@ -20,5 +20,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./account/account').then((m) => m.Account),
   },
+  {
+    path: 'u/:username',
+    title: 'Profile · Pixora',
+    canActivate: [authGuard],
+    loadComponent: () => import('./profile/profile').then((m) => m.Profile),
+  },
   { path: '**', redirectTo: '' },
 ];

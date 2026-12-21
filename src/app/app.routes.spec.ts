@@ -86,4 +86,53 @@ describe('routes', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByText('ada@example.com')).toBeNull();
   });
+
+  it("opens the signed-in user's profile from the header on another page", async () => {
+    const { http, router } = await setup();
+    const navigation = router.navigateByUrl('/account');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+
+    (await screen.findByRole('link', { name: 'My profile' })).click();
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    (await vi.waitFor(() => http.expectOne('/api/v1/users/ada'))).flush({
+      id: 'u-1',
+      username: 'ada',
+      displayName: 'Ada L.',
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ada L.' })).toBeTruthy();
+    expect(router.url).toBe('/u/ada');
+  });
+
+  it('shows a profile opened by its address, such as one pasted into a new tab', async () => {
+    const { http, router } = await setup();
+
+    const navigation = router.navigateByUrl('/u/sara.k');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+    (await vi.waitFor(() => http.expectOne('/api/v1/users/sara.k'))).flush({
+      id: 'u-2',
+      username: 'sara.k',
+      displayName: 'Sara K.',
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sara K.' })).toBeTruthy();
+  });
+
+  it('starts the login and shows no profile when the visitor is signed out', async () => {
+    const { http, router, login } = await setup();
+
+    const navigation = router.navigateByUrl('/u/sara.k');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(problem, {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    await navigation;
+
+    expect(login.start).toHaveBeenCalledOnce();
+    http.expectNone('/api/v1/users/sara.k');
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
 });
