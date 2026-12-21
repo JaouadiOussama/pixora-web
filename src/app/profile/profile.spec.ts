@@ -53,9 +53,7 @@ describe('Profile', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'tom_87' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Profile photo of tom_87' })).toBeTruthy();
-    expect(screen.getAllByText('tom_87')).toHaveLength(1);
-    expect(screen.queryByText(/bio|about|no name/i)).toBeNull();
-    expect(screen.getByRole('article').querySelectorAll('p')).toHaveLength(0);
+    expect(screen.getByRole('article').textContent.trim()).toBe('tom_87');
   });
 
   it('shows the username the API returns when the address has other capitals', async () => {
