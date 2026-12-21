@@ -20,6 +20,30 @@ export type CurrentUser = {
 };
 
 /**
+ * What anyone signed in can see of a user. It has no email (private) and no counts. Optional
+ * fields are omitted when the user has not set them (conventions 4.3).
+ *
+ */
+export type UserProfile = {
+    /**
+     * The user's id (the Keycloak `sub`, ADR-0026). Treat it as an opaque string.
+     */
+    id: string;
+    /**
+     * The username in lower case, whatever capitals the request used.
+     */
+    username: string;
+    /**
+     * The name the user chose to show. Absent until they set one.
+     */
+    displayName?: string;
+    /**
+     * A short text about the user. Absent until they write one.
+     */
+    bio?: string;
+};
+
+/**
  * An RFC 9457 problem with Pixora's extensions (conventions section 4.5).
  */
 export type Problem = {
@@ -83,3 +107,49 @@ export type GetCurrentUserResponses = {
 };
 
 export type GetCurrentUserResponse = GetCurrentUserResponses[keyof GetCurrentUserResponses];
+
+export type GetUserProfileData = {
+    body?: never;
+    path: {
+        /**
+         * The username of the profile to read, in any capitals.
+         */
+        username: string;
+    };
+    query?: never;
+    url: '/api/v1/users/{username}';
+};
+
+export type GetUserProfileErrors = {
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * No account has this username. The body says nothing else about any user.
+     */
+    404: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type GetUserProfileError = GetUserProfileErrors[keyof GetUserProfileErrors];
+
+export type GetUserProfileResponses = {
+    /**
+     * The profile.
+     */
+    200: UserProfile;
+};
+
+export type GetUserProfileResponse = GetUserProfileResponses[keyof GetUserProfileResponses];
