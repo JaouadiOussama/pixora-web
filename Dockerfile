@@ -10,7 +10,9 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:mainline-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 # The base image is rebuilt rarely: pick up fixed Alpine packages so the Trivy scan stays clean.
 USER root
-RUN apk upgrade --no-cache
+# Naming busybox, busybox-binsh and ssl_client (CVE-2026-124747, CVE-2026-38754) changes this line, so a
+# build cache (cache-from: type=gha) can't reuse an older `apk upgrade` layer that predates the fixes.
+RUN apk upgrade --no-cache && apk add --no-cache --upgrade busybox busybox-binsh ssl_client
 # A numeric user, so that Kubernetes runAsNonRoot can check it. 101 is the base image's nginx user.
 USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
