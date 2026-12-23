@@ -119,6 +119,47 @@ describe('authGuard', () => {
     expect(screen.queryByText('Your private photos')).toBeNull();
   });
 
+  it('keeps loading and sends one request when Try again is clicked twice', async () => {
+    const { http } = await visitAnsweredWith(problem, unavailable);
+    await screen.findByRole('alert');
+
+    fireEvent.click(tryAgain());
+    const request = await nextMeRequest(http);
+    fireEvent.click(tryAgain());
+    // A second check would send its request within a turn of the event loop.
+    await new Promise((resolve) => setTimeout(resolve));
+
+    http.expectNone('/api/v1/me');
+    expect(screen.getByRole('status').textContent).toContain('Trying again');
+    expect(screen.queryByRole('alert')).toBeNull();
+    request.flush(user);
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+  });
+
+  it('checks again when Back returns to a page whose check had failed', async () => {
+    const { http, router, location } = await visitAnsweredWith(problem, unavailable);
+    router.setUpLocationChangeListener();
+    await router.navigateByUrl('/');
+
+    location.back();
+    (await nextMeRequest(http)).flush(user);
+
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(location.path()).toBe('/private');
+  });
+
+  it('checks the page asked for when the error address is opened again, as on a reload', async () => {
+    const { http, router, location } = await setup();
+
+    const navigation = router.navigateByUrl('/session-unavailable?returnUrl=%2Fprivate');
+    (await nextMeRequest(http)).flush(user);
+    await navigation;
+
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+    expect(location.path()).toBe('/private');
+  });
+
   it('starts login when Try again finds the session gone', async () => {
     const { http, login } = await visitAnsweredWith(problem, unavailable);
     await screen.findByRole('alert');

@@ -169,4 +169,15 @@ describe('routes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Ali B.' })).toBeTruthy();
     expect(router.url).toBe('/u/ali');
   });
+
+  it('stays in the app when the error address names another site', async () => {
+    const { http, router } = await setup();
+
+    const navigation = router.navigateByUrl('/session-unavailable?returnUrl=//evil.example');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+
+    expect(await screen.findByRole('heading', { level: 1, name: /ada/ })).toBeTruthy();
+    expect(router.url).toBe('/');
+  });
 });

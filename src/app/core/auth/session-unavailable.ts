@@ -1,17 +1,33 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ActivatedRoute, RedirectCommand, Route, Router } from '@angular/router';
+import { ActivatedRoute, CanMatchFn, RedirectCommand, Route, Router } from '@angular/router';
 
 const path = 'session-unavailable';
+/** Marks the navigation the guard makes. It isn't saved in the history entry. */
+const failedCheck = Symbol('failed session check');
 
 /**
  * Takes the place of a guarded page when the session check fails, so no earlier page stays on
- * screen. The address stays the one that was asked for, so a reload tries that page again.
+ * screen. The address stays the one that was asked for.
  */
 export function redirectToSessionUnavailable(router: Router, returnUrl: string): RedirectCommand {
   return new RedirectCommand(router.createUrlTree([`/${path}`], { queryParams: { returnUrl } }), {
     browserUrl: returnUrl,
+    info: failedCheck,
   });
 }
+
+/**
+ * Shows the error only to the guard's own redirect. The router saves this route in the history
+ * entry, so a reload, Back or Forward would open the old error again: they go to the page asked
+ * for instead, and its guard checks the session again.
+ */
+const onlyFromTheGuard: CanMatchFn = () => {
+  const router = inject(Router);
+  const navigation = router.currentNavigation();
+  const returnUrl = navigation?.extractedUrl.queryParams['returnUrl'] as string | undefined;
+
+  return navigation?.extras.info === failedCheck || router.parseUrl(returnUrl ?? '/');
+};
 
 /** The error for a failed session check. "Try again" repeats the navigation. */
 @Component({
@@ -47,6 +63,10 @@ export class SessionUnavailable {
   protected readonly retrying = signal(false);
 
   protected async retry(): Promise<void> {
+    // A second navigation would cancel the first one and end its loading state too early.
+    if (this.retrying()) {
+      return;
+    }
     this.retrying.set(true);
     try {
       await this.#router.navigateByUrl(this.#route.snapshot.queryParamMap.get('returnUrl') ?? '/');
@@ -60,5 +80,6 @@ export class SessionUnavailable {
 export const sessionUnavailableRoute: Route = {
   path,
   title: 'Pixora',
+  canMatch: [onlyFromTheGuard],
   component: SessionUnavailable,
 };
