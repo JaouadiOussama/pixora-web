@@ -31,6 +31,7 @@ async function setup() {
       provideApi(),
       provideHttpClientTesting(),
       provideRouter([
+        { path: '', pathMatch: 'full', component: OtherPage },
         { path: 'profile/edit', component: EditProfile },
         { path: 'u/:username', component: Profile },
         { path: 'other', component: OtherPage },
@@ -88,26 +89,6 @@ async function showProfile(http: HttpTestingController, profile: object) {
 
 /** Lets everything an answer sets off run, a navigation included. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-async function assertLockedUntilTheSaveEnds({ http }: Awaited<ReturnType<typeof open>>) {
-  const cancel = () => screen.queryByRole('link', { name: 'Cancel' });
-  type('Bio', 'New');
-  save();
-  const { patch } = await sentPatch(http);
-
-  await vi.waitFor(() => {
-    expect(field('Bio').readOnly).toBe(true);
-  });
-  expect(field('Display name').readOnly).toBe(true);
-  expect(cancel()).toBeNull();
-
-  patch.flush({}, { status: 503, statusText: 'Service Unavailable' });
-  await screen.findByRole('alert');
-
-  expect(field('Bio').readOnly).toBe(false);
-  expect(field('Display name').readOnly).toBe(false);
-  expect(cancel()).toBeTruthy();
-}
 
 describe('EditProfile', () => {
   it('shows a loading state, then the current name and bio', async () => {
@@ -279,6 +260,23 @@ describe('EditProfile', () => {
     expect(screen.queryByText(notSaved)).toBeNull();
   });
 
+  it.each([
+    ['someone else signed in', '/profile/edit', '/', { ...ada, id: 'u-2' }, 200],
+    ['the session ended', '/profile/edit', '/', {}, 401],
+    ['the user has left', '/other', '/other', {}, 401],
+  ])('ends on the right page after a 412 when %s', async (_case, from, to, user, status) => {
+    const { http, router } = await open();
+    type('Bio', 'Mine');
+    save();
+    (await sentPatch(http)).patch.flush({}, { status: 412, statusText: 'Precondition Failed' });
+    const read = await request(http, 'GET');
+    await router.navigateByUrl(from);
+    read.flush(user, { status, statusText: 'Answer', headers: { ETag: '"4"' } });
+    await settle();
+
+    expect(router.url).toBe(to);
+  });
+
   it('goes back to the profile on Cancel without saving', async () => {
     const { http, router } = await open();
 
@@ -292,7 +290,24 @@ describe('EditProfile', () => {
   });
 
   it('locks the fields and offers no Cancel while a save is running', async () => {
-    await assertLockedUntilTheSaveEnds(await open());
+    const { http } = await open();
+    const cancel = () => screen.queryByRole('link', { name: 'Cancel' });
+    type('Bio', 'New');
+    save();
+    const { patch } = await sentPatch(http);
+
+    await vi.waitFor(() => {
+      expect(field('Bio').readOnly).toBe(true);
+    });
+    expect(field('Display name').readOnly).toBe(true);
+    expect(cancel()).toBeNull();
+
+    patch.flush({}, { status: 503, statusText: 'Service Unavailable' });
+    await screen.findByRole('alert');
+
+    expect(field('Bio').readOnly).toBe(false);
+    expect(field('Display name').readOnly).toBe(false);
+    expect(cancel()).toBeTruthy();
   });
 
   it('does not pull a user back who left while the save was running', async () => {

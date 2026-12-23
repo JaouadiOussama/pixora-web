@@ -193,8 +193,21 @@ export class EditProfile {
     return state.touched() ? state.errors()[0]?.message : undefined;
   }
 
+  /** Does nothing if the user has left this page, or is on the way to another one. */
+  async #goTo(...commands: string[]) {
+    if (!this.#destroyRef.destroyed && !this.#router.currentNavigation()) {
+      await this.#router.navigate(commands);
+    }
+  }
+
   async #read() {
     const { data, response } = await getCurrentUser();
+    const editing = this.current.hasValue() ? this.current.value().id : data?.id;
+    if (response?.status === 401 || (data && data.id !== editing)) {
+      // Signed out, or someone else signed in from another tab: the guard of `/` handles both.
+      await this.#goTo('/');
+      return undefined;
+    }
     const etag = data && response.headers.get('ETag');
     if (!etag) {
       return undefined;
@@ -219,10 +232,7 @@ export class EditProfile {
       headers: { 'If-Match': this.#etag },
     });
     if (data) {
-      // Not if the user has left this page, or is on the way to another one.
-      if (!this.#destroyRef.destroyed && !this.#router.currentNavigation()) {
-        await this.#router.navigate(['/u', data.username]);
-      }
+      await this.#goTo('/u', data.username);
       return undefined;
     }
     // A network error has no problem body.
