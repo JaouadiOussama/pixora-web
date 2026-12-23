@@ -79,6 +79,15 @@ describe('unauthorizedInterceptor', () => {
     expect(failWith('/api/v1/me', 401).login.start).not.toHaveBeenCalled();
   });
 
+  it('starts login when saving to /api/v1/me answers 401', () => {
+    const { login, http, controller } = setup();
+
+    http.patch('/api/v1/me', {}).subscribe({ error: vi.fn() });
+    controller.expectOne('/api/v1/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+
+    expect(login.start).toHaveBeenCalledOnce();
+  });
+
   it('sends the X-XSRF-TOKEN header on a same-origin POST', () => {
     document.cookie = 'XSRF-TOKEN=csrf-123';
     const { http, controller } = setup();
