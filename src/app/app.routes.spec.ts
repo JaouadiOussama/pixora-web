@@ -135,4 +135,29 @@ describe('routes', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
   });
+
+  it('starts the login for a signed-out visitor to the edit page', async () => {
+    const { http, router, login } = await setup();
+
+    const navigation = router.navigateByUrl('/profile/edit');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(problem, {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    await navigation;
+
+    expect(login.start).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+  });
+
+  it('opens the edit page for a signed-in user', async () => {
+    const { http, router } = await setup();
+
+    const navigation = router.navigateByUrl('/profile/edit');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Edit profile' })).toBeTruthy();
+    expect(router.url).toBe('/profile/edit');
+  });
 });

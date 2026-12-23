@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { getUserProfile, type UserProfile } from '../api';
+import { Auth } from '../core/auth/auth';
 import { Avatar } from '../shared/ui/avatar';
 
 /** A user's public profile, read by the username in the address (`/u/<username>`). */
@@ -28,6 +29,12 @@ import { Avatar } from '../shared/ui/avatar';
     .username {
       color: var(--pixora-muted);
     }
+    .bio {
+      white-space: pre-wrap;
+    }
+    a.button {
+      text-decoration: none;
+    }
     .error {
       color: var(--pixora-error);
     }
@@ -44,13 +51,16 @@ import { Avatar } from '../shared/ui/avatar';
             <article>
               <app-avatar [username]="user.username" />
               @if (user.displayName) {
-                <h1>{{ user.displayName }}</h1>
+                <h1 dir="auto">{{ user.displayName }}</h1>
                 <p class="username">{{ user.username }}</p>
               } @else {
                 <h1>{{ user.username }}</h1>
               }
               @if (user.bio) {
-                <p>{{ user.bio }}</p>
+                <p class="bio" dir="auto">{{ user.bio }}</p>
+              }
+              @if (user.id === auth.user()?.id) {
+                <a class="button" routerLink="/profile/edit">Edit profile</a>
               }
             </article>
           } @else {
@@ -70,6 +80,7 @@ import { Avatar } from '../shared/ui/avatar';
   `,
 })
 export class Profile {
+  protected readonly auth = inject(Auth);
   readonly #username = toSignal(
     inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('username') ?? '')),
     { requireSync: true },

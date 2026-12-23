@@ -1,0 +1,233 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  linkedSignal,
+  resource,
+  signal,
+} from '@angular/core';
+import {
+  form,
+  FormField,
+  FormRoot,
+  type TreeValidationResult,
+  validate,
+} from '@angular/forms/signals';
+import { Router, RouterLink } from '@angular/router';
+import { type CurrentUserPatch, getCurrentUser, updateCurrentUser } from '../api';
+import {
+  bioRule,
+  cleanText,
+  countCharacters,
+  displayNameRule,
+  type TextProblem,
+  textProblem,
+} from './user-text';
+
+type Field = 'displayName' | 'bio';
+
+const fields: readonly Field[] = ['displayName', 'bio'];
+const rules = { displayName: displayNameRule, bio: bioRule };
+const messages: Record<Field, Record<TextProblem, string>> = {
+  displayName: {
+    TOO_LONG: 'Name can be at most 50 characters.',
+    INVALID_CHARACTERS:
+      "Name has a hidden character that can't be used. Try typing the name instead of pasting it.",
+  },
+  bio: {
+    TOO_LONG: 'Bio can be at most 150 characters.',
+    INVALID_CHARACTERS:
+      "Bio has a hidden character that can't be used. Try typing the bio instead of pasting it.",
+  },
+};
+
+const isField = (name: string): name is Field => fields.some((field) => field === name);
+const isProblem = (code: string): code is TextProblem => code in messages.bio;
+
+function check(field: Field, typed: string) {
+  const problem = textProblem(cleanText(typed, rules[field]), rules[field]);
+  return problem && { kind: problem, message: messages[field][problem] };
+}
+
+/** The signed-in user's form for their display name and bio (`/profile/edit`). */
+@Component({
+  selector: 'app-edit-profile',
+  imports: [FormField, FormRoot, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    section {
+      max-width: 32rem;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+    }
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    label {
+      font-weight: 600;
+    }
+    input,
+    textarea {
+      padding: 0.5rem;
+      border: 1px solid var(--pixora-border);
+      border-radius: 8px;
+      font: inherit;
+    }
+    p {
+      margin: 0;
+    }
+    .count {
+      color: var(--pixora-muted);
+      text-align: end;
+    }
+    .error {
+      color: var(--pixora-error);
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+    }
+    button:not(.button) {
+      font: inherit;
+      cursor: pointer;
+    }
+  `,
+  template: `
+    <section>
+      <h1>Edit profile</h1>
+      @switch (current.status()) {
+        @case ('resolved') {
+          <form [formRoot]="form">
+            <label for="display-name">Display name</label>
+            <input
+              id="display-name"
+              type="text"
+              dir="auto"
+              aria-describedby="display-name-error"
+              [attr.aria-invalid]="errorOf('displayName') ? true : null"
+              [formField]="form.displayName"
+            />
+            @if (errorOf('displayName'); as message) {
+              <p id="display-name-error" role="alert" class="error">{{ message }}</p>
+            }
+            <label for="bio">Bio</label>
+            <textarea
+              id="bio"
+              rows="4"
+              dir="auto"
+              aria-describedby="bio-count bio-error"
+              [attr.aria-invalid]="errorOf('bio') ? true : null"
+              [formField]="form.bio"
+            ></textarea>
+            <p id="bio-count" class="count">{{ bioCount() }}/150</p>
+            @if (errorOf('bio'); as message) {
+              <p id="bio-error" role="alert" class="error">{{ message }}</p>
+            }
+            @if (saveFailed()) {
+              <p role="alert" class="error">Your changes could not be saved. Try again.</p>
+            }
+            <div class="actions">
+              <button type="submit" class="button" [disabled]="form().submitting()">Save</button>
+              <a [routerLink]="['/u', current.value()?.username]">Cancel</a>
+            </div>
+          </form>
+        }
+        @case ('error') {
+          <p role="alert" class="error">The profile could not be loaded.</p>
+          <button type="button" (click)="current.reload()">Try again</button>
+        }
+        @default {
+          <p role="status">Loading profile…</p>
+        }
+      }
+    </section>
+  `,
+})
+export class EditProfile {
+  readonly #router = inject(Router);
+  /** The version of the profile being edited, sent back as `If-Match`. */
+  #etag = '';
+
+  protected readonly current = resource({
+    loader: async () => {
+      const user = await this.#read();
+      if (!user) {
+        throw new Error('The profile could not be loaded.');
+      }
+      return user;
+    },
+  });
+
+  readonly #model = linkedSignal(() => {
+    const user = this.current.hasValue() ? this.current.value() : undefined;
+    return { displayName: user?.displayName ?? '', bio: user?.bio ?? '' };
+  });
+
+  protected readonly form = form(
+    this.#model,
+    (path) => {
+      validate(path.displayName, ({ value }) => check('displayName', value()));
+      validate(path.bio, ({ value }) => check('bio', value()));
+    },
+    { submission: { action: () => this.#save() } },
+  );
+
+  protected readonly bioCount = computed(() =>
+    countCharacters(cleanText(this.#model().bio, bioRule)),
+  );
+  protected readonly saveFailed = signal(false);
+
+  protected errorOf(field: Field): string | undefined {
+    const state = this.form[field]();
+    return state.touched() ? state.errors()[0]?.message : undefined;
+  }
+
+  async #read() {
+    const { data, response } = await getCurrentUser();
+    const etag = data && response.headers.get('ETag');
+    if (!etag) {
+      return undefined;
+    }
+    this.#etag = etag;
+    return data;
+  }
+
+  async #save(): Promise<TreeValidationResult> {
+    this.saveFailed.set(false);
+    // Only what the user changed, so an edit made elsewhere to the other field survives.
+    const body: CurrentUserPatch = {};
+    for (const field of fields) {
+      if (this.form[field]().dirty()) {
+        body[field] = cleanText(this.#model()[field], rules[field]) || null;
+      }
+    }
+    const { data, error, response } = await updateCurrentUser({
+      body,
+      headers: { 'If-Match': this.#etag },
+    });
+    if (data) {
+      await this.#router.navigate(['/u', data.username]);
+      return undefined;
+    }
+    // A network error has no problem body.
+    const problem = error as Partial<typeof error> | null | undefined;
+    const refused = (problem?.errors ?? []).flatMap(({ field, code }) =>
+      isField(field) && isProblem(code)
+        ? [{ kind: code, message: messages[field][code], fieldTree: this.form[field] }]
+        : [],
+    );
+    if (refused.length) {
+      return refused;
+    }
+    if (response?.status === 412) {
+      // The profile changed since it was read: take its new version, so that saving again works.
+      await this.#read();
+    }
+    this.saveFailed.set(true);
+    return undefined;
+  }
+}

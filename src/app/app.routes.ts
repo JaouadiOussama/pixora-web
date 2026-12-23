@@ -26,5 +26,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./profile/profile').then((m) => m.Profile),
   },
+  {
+    path: 'profile/edit',
+    title: 'Edit profile · Pixora',
+    canActivate: [authGuard],
+    loadComponent: () => import('./profile/edit-profile').then((m) => m.EditProfile),
+  },
   { path: '**', redirectTo: '' },
 ];

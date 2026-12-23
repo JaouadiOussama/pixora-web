@@ -1,0 +1,260 @@
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter, Router, RouterOutlet } from '@angular/router';
+import { fireEvent, render, screen } from '@testing-library/angular';
+import { provideApi } from '../core/provide-api';
+import { EditProfile } from './edit-profile';
+import { Profile } from './profile';
+
+const ada = {
+  id: 'u-1',
+  username: 'ada',
+  email: 'ada@example.com',
+  displayName: 'Ada L.',
+  bio: 'Numbers.',
+};
+const neverEdited = { id: 'u-1', username: 'ada', email: 'ada@example.com' };
+const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+const notSaved = 'Your changes could not be saved. Try again.';
+
+async function setup() {
+  const view = await render('<router-outlet />', {
+    imports: [RouterOutlet],
+    providers: [
+      provideApi(),
+      provideHttpClientTesting(),
+      provideRouter([
+        { path: 'profile/edit', component: EditProfile },
+        { path: 'u/:username', component: Profile },
+      ]),
+    ],
+  });
+  const injector = view.fixture.debugElement.injector;
+  const router = injector.get(Router);
+  await router.navigateByUrl('/profile/edit');
+  return { http: injector.get(HttpTestingController), router, view };
+}
+
+/** A request is sent a few ticks after what caused it. */
+function request(http: HttpTestingController, method: string, url = '/api/v1/me') {
+  return vi.waitFor(() => http.expectOne({ method, url }));
+}
+
+async function answerRead(http: HttpTestingController, user: object, etag = '"3"') {
+  (await request(http, 'GET')).flush(user, { headers: { ETag: etag } });
+}
+
+/** The edit page with the signed-in user's profile loaded. */
+async function open(user: object = ada) {
+  const page = await setup();
+  await answerRead(page.http, user);
+  await screen.findByLabelText('Display name');
+  return page;
+}
+
+const field = (label: 'Display name' | 'Bio') =>
+  screen.getByLabelText<HTMLInputElement | HTMLTextAreaElement>(label);
+
+function type(label: 'Display name' | 'Bio', value: string) {
+  fireEvent.input(field(label), { target: { value } });
+}
+
+const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+async function sentPatch(http: HttpTestingController) {
+  const patch = await request(http, 'PATCH');
+  // What goes on the wire: `HttpClient` serializes the object.
+  return { patch, body: JSON.parse(patch.request.serializeBody() as string) as unknown };
+}
+
+/** Answers the profile page the app goes to after the edit page. */
+async function showProfile(http: HttpTestingController, profile: object) {
+  (await request(http, 'GET', '/api/v1/users/ada')).flush({
+    id: 'u-1',
+    username: 'ada',
+    ...profile,
+  });
+  await screen.findByRole('article');
+}
+
+describe('EditProfile', () => {
+  it('shows a loading state, then the current name and bio', async () => {
+    const { http } = await setup();
+
+    expect(await screen.findByText('Loading profile…')).toBeTruthy();
+    await answerRead(http, ada);
+
+    expect((await screen.findByLabelText<HTMLInputElement>('Display name')).value).toBe('Ada L.');
+    expect(field('Bio').value).toBe('Numbers.');
+    expect(screen.getByText('8/150')).toBeTruthy();
+    expect(screen.queryByLabelText(/username|email/i)).toBeNull();
+  });
+
+  it('shows empty fields for a user who never edited', async () => {
+    await open(neverEdited);
+
+    expect(field('Display name').value).toBe('');
+    expect(field('Bio').value).toBe('');
+    expect(screen.getByText('0/150')).toBeTruthy();
+  });
+
+  it('offers a retry when the profile cannot be loaded', async () => {
+    const { http } = await setup();
+
+    (await request(http, 'GET')).flush({}, { status: 503, statusText: 'Service Unavailable' });
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('alert').textContent).toContain('The profile could not be loaded.');
+    fireEvent.click(retry);
+    await answerRead(http, ada);
+
+    expect(await screen.findByLabelText('Display name')).toBeTruthy();
+  });
+
+  it('sends the trimmed text with If-Match and shows the result on the profile', async () => {
+    const { http, router } = await open();
+
+    type('Display name', '  Ada Lovelace ');
+    type('Bio', 'Line one\nLine two\n');
+    save();
+
+    const { patch, body } = await sentPatch(http);
+    expect(body).toEqual({ displayName: 'Ada Lovelace', bio: 'Line one\nLine two' });
+    expect(patch.request.headers.get('If-Match')).toBe('"3"');
+    expect(patch.request.headers.get('Content-Type')).toBe('application/merge-patch+json');
+    const saved = { ...ada, displayName: 'Ada Lovelace', bio: 'Line one\nLine two' };
+    patch.flush(saved, { headers: { ETag: '"4"' } });
+    await showProfile(http, saved);
+    expect(router.url).toBe('/u/ada');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ada Lovelace' })).toBeTruthy();
+  });
+
+  it('sends null for an emptied field, and the profile shows nothing in its place', async () => {
+    const { http } = await open();
+
+    type('Display name', '   ');
+    type('Bio', '');
+    save();
+
+    const { patch, body } = await sentPatch(http);
+    expect(body).toEqual({ displayName: null, bio: null });
+    patch.flush(neverEdited);
+    await showProfile(http, {});
+    expect(screen.getByRole('article').textContent.trim()).toBe('ada');
+  });
+
+  it.each([
+    [family, '1/150'],
+    ['a\nb', '3/150'],
+    ['  ab  ', '2/150'],
+  ])('counts %j as %s', async (bio, counter) => {
+    await open(neverEdited);
+
+    type('Bio', bio);
+
+    expect(screen.getByText(counter)).toBeTruthy();
+  });
+
+  it.each([
+    ['Display name', 'a'.repeat(51), 'Name can be at most 50 characters.'],
+    ['Bio', 'a'.repeat(151), 'Bio can be at most 150 characters.'],
+    [
+      'Display name',
+      'Ada\u202E',
+      "Name has a hidden character that can't be used. Try typing the name instead of pasting it.",
+    ],
+    [
+      'Bio',
+      'Ada\u202E',
+      "Bio has a hidden character that can't be used. Try typing the bio instead of pasting it.",
+    ],
+  ] as const)('sends nothing and keeps the text: %s %j', async (label, value, message) => {
+    const { http, view } = await open();
+
+    type(label, value);
+    save();
+
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(message);
+    expect(field(label).value).toBe(value);
+    expect(field(label).getAttribute('aria-invalid')).toBe('true');
+    await view.fixture.whenStable();
+    http.expectNone({ method: 'PATCH', url: '/api/v1/me' });
+  });
+
+  it('shows the field messages for the codes of a 400', async () => {
+    const { http } = await open();
+
+    type('Display name', 'Ada');
+    type('Bio', 'Hello');
+    save();
+    (await sentPatch(http)).patch.flush(
+      {
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        errors: [
+          { field: 'displayName', code: 'INVALID_CHARACTERS' },
+          { field: 'bio', code: 'TOO_LONG' },
+        ],
+      },
+      { status: 400, statusText: 'Bad Request' },
+    );
+
+    expect(await screen.findByText('Bio can be at most 150 characters.')).toBeTruthy();
+    expect(screen.getByText(/Name has a hidden character/)).toBeTruthy();
+    expect(screen.queryByText(notSaved)).toBeNull();
+    expect(field('Display name').value).toBe('Ada');
+    expect(field('Bio').value).toBe('Hello');
+  });
+
+  it.each([
+    [0, 'a network error'],
+    [500, 'a server error'],
+    [400, 'a 400 that names no known field'],
+  ])('keeps the text and says the save failed on %s (%s)', async (status) => {
+    const { http, router } = await open();
+
+    type('Bio', 'Still here');
+    save();
+    const { patch } = await sentPatch(http);
+    if (status === 0) {
+      patch.error(new ProgressEvent('error'));
+    } else {
+      const errors = [{ field: 'username', code: 'UNKNOWN_FIELD' }];
+      patch.flush({ status, errors }, { status, statusText: 'Error' });
+    }
+
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(notSaved);
+    expect(field('Bio').value).toBe('Still here');
+    expect(router.url).toBe('/profile/edit');
+  });
+
+  it('reads the new ETag after a 412, so the next save sends only what was changed', async () => {
+    const { http } = await open();
+
+    type('Bio', 'Mine');
+    save();
+    (await sentPatch(http)).patch.flush(
+      { status: 412, code: 'PRECONDITION_FAILED' },
+      { status: 412, statusText: 'Precondition Failed' },
+    );
+    await answerRead(http, { ...ada, displayName: 'Changed in another tab' }, '"4"');
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(notSaved);
+    expect(field('Bio').value).toBe('Mine');
+    save();
+
+    const { patch, body } = await sentPatch(http);
+    expect(body).toEqual({ bio: 'Mine' });
+    expect(patch.request.headers.get('If-Match')).toBe('"4"');
+    expect(screen.queryByText(notSaved)).toBeNull();
+  });
+
+  it('goes back to the profile on Cancel without saving', async () => {
+    const { http, router } = await open();
+
+    type('Display name', 'Someone else');
+    fireEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    await showProfile(http, { displayName: 'Ada L.' });
+
+    expect(router.url).toBe('/u/ada');
+    expect(screen.getByRole('heading', { level: 1, name: 'Ada L.' })).toBeTruthy();
+    http.expectNone({ method: 'PATCH', url: '/api/v1/me' });
+  });
+});

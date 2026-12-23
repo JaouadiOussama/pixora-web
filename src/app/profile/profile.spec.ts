@@ -1,6 +1,7 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { render, screen } from '@testing-library/angular';
+import { Auth } from '../core/auth/auth';
 import { provideApi } from '../core/provide-api';
 import { Profile } from './profile';
 
@@ -20,6 +21,17 @@ async function setup(path: string) {
   const router = injector.get(Router);
   await router.navigateByUrl(path);
   return { http: injector.get(HttpTestingController), router, view };
+}
+
+/** The profile page of `sara`, seen by the signed-in user with this id. */
+async function seenBy(id: string, profile: object = sara) {
+  const page = await setup('/u/sara.k');
+  const signedIn = page.view.fixture.debugElement.injector.get(Auth).load();
+  (await request(page.http, '/api/v1/me')).flush({ id, username: 'x', email: 'x@example.com' });
+  await signedIn;
+  (await request(page.http, '/api/v1/users/sara.k')).flush(profile);
+  await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
+  return page;
 }
 
 /** The request is sent a tick after navigation, once the resource's loader has run. */
@@ -116,5 +128,30 @@ describe('Profile', () => {
     expect(screen.queryByText(/posts|followers|following/i)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('offers Edit profile on your own profile', async () => {
+    await seenBy(sara.id);
+
+    const edit = screen.getByRole('link', { name: 'Edit profile' });
+    expect(edit.getAttribute('href')).toBe('/profile/edit');
+  });
+
+  it("offers no way to edit someone else's profile", async () => {
+    await seenBy('u-1');
+
+    expect(screen.queryByRole('link', { name: 'Edit profile' })).toBeNull();
+  });
+
+  it('shows a bio with markup, a URL and line breaks as plain text', async () => {
+    const bio = '<b>hi</b>\nhttps://example.com  and\n\n<script>x</script>';
+
+    await seenBy('u-1', { ...sara, bio });
+
+    const shown = screen.getByText(/example\.com/);
+    expect(shown.textContent).toBe(bio);
+    expect(shown.children).toHaveLength(0);
+    expect(getComputedStyle(shown).whiteSpace).toBe('pre-wrap');
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });
