@@ -1,0 +1,42 @@
+# https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # A new release must be 7 days old before Dependabot proposes it (supply-chain safety).
+    # Security updates are never delayed.
+    cooldown:
+      default-days: 7
+    # A dependency joins the first group that matches it.
+    groups:
+      # The framework packages require each other's exact version (hub ADR-0031).
+      angular:
+        patterns: ['@angular/*']
+      # Same rule for security updates: without this, one could move a single framework package.
+      angular-security:
+        applies-to: security-updates
+        patterns: ['@angular/*']
+      # @vitest/coverage-v8 requires the exact same vitest version, majors included.
+      vitest:
+        patterns: ['vitest', '@vitest/*']
+      # Majors of everything else come one by one, so a breaking one doesn't hold back the others.
+      others:
+        patterns: ['*']
+        # A new version changes the generated API client, so it needs its own PR.
+        exclude-patterns: ['@hey-api/openapi-ts']
+        update-types: [minor, patch]
+    # Use update-types here, not versions: Dependabot applies versions to security updates too.
+    ignore:
+      # A new Angular major needs an ADR (hub ADR-0031). angular-eslint follows Angular's majors.
+      - dependency-name: '@angular/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: angular-eslint
+        update-types: ['version-update:semver-major']
+      # Angular decides which TypeScript minor it supports: move it with `ng update`.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+    commit-message:
+      prefix: build
+      include: scope
