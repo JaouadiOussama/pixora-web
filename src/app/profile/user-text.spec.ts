@@ -2,6 +2,8 @@ import { bioRule, cleanText, countCharacters, displayNameRule, textProblem } fro
 
 const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
 
+const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
+
 describe('user text (ADR-0029)', () => {
   it.each([
     ['Sara', displayNameRule, 'Sara', 4],
@@ -12,6 +14,7 @@ describe('user text (ADR-0029)', () => {
     [family, displayNameRule, family, 1],
     ['\u{1F1EB}\u{1F1F7}', displayNameRule, '\u{1F1EB}\u{1F1F7}', 1],
     ['1\uFE0F\u20E3', displayNameRule, '1\uFE0F\u20E3', 1],
+    [england, displayNameRule, england, 1],
     ['\u0915\u094D\u0937\u093F', displayNameRule, '\u0915\u094D\u0937\u093F', 1],
     ['a\r\nb', bioRule, 'a\nb', 3],
     ['a\rb', bioRule, 'a\nb', 3],

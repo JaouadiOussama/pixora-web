@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   inject,
   linkedSignal,
   resource,
@@ -11,6 +12,7 @@ import {
   form,
   FormField,
   FormRoot,
+  readonly,
   type TreeValidationResult,
   validate,
 } from '@angular/forms/signals';
@@ -132,7 +134,9 @@ function check(field: Field, typed: string) {
             }
             <div class="actions">
               <button type="submit" class="button" [disabled]="form().submitting()">Save</button>
-              <a [routerLink]="['/u', current.value()?.username]">Cancel</a>
+              @if (!form().submitting()) {
+                <a [routerLink]="['/u', current.value()?.username]">Cancel</a>
+              }
             </div>
           </form>
         }
@@ -149,6 +153,7 @@ function check(field: Field, typed: string) {
 })
 export class EditProfile {
   readonly #router = inject(Router);
+  readonly #destroyRef = inject(DestroyRef);
   /** The version of the profile being edited, sent back as `If-Match`. */
   #etag = '';
 
@@ -170,6 +175,8 @@ export class EditProfile {
   protected readonly form = form(
     this.#model,
     (path) => {
+      // What is typed during a save would be lost when the page closes.
+      readonly(path, { when: ({ state }) => state.submitting() });
       validate(path.displayName, ({ value }) => check('displayName', value()));
       validate(path.bio, ({ value }) => check('bio', value()));
     },
@@ -201,8 +208,10 @@ export class EditProfile {
     // Only what the user changed, so an edit made elsewhere to the other field survives.
     const body: CurrentUserPatch = {};
     for (const field of fields) {
-      if (this.form[field]().dirty()) {
-        body[field] = cleanText(this.#model()[field], rules[field]) || null;
+      // Compared with what was loaded: a field that is read-only is never `dirty()`.
+      const text = cleanText(this.#model()[field], rules[field]);
+      if (text !== (this.current.value()?.[field] ?? '')) {
+        body[field] = text || null;
       }
     }
     const { data, error, response } = await updateCurrentUser({
@@ -210,7 +219,10 @@ export class EditProfile {
       headers: { 'If-Match': this.#etag },
     });
     if (data) {
-      await this.#router.navigate(['/u', data.username]);
+      // Not if the user has left this page, or is on the way to another one.
+      if (!this.#destroyRef.destroyed && !this.#router.currentNavigation()) {
+        await this.#router.navigate(['/u', data.username]);
+      }
       return undefined;
     }
     // A network error has no problem body.

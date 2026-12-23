@@ -1,4 +1,5 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { fireEvent, render, screen } from '@testing-library/angular';
 import { provideApi } from '../core/provide-api';
@@ -16,6 +17,13 @@ const neverEdited = { id: 'u-1', username: 'ada', email: 'ada@example.com' };
 const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
 const notSaved = 'Your changes could not be saved. Try again.';
 
+@Component({ template: '<p>Another page</p>' })
+class OtherPage {}
+
+/** A guard that holds a navigation until the test lets it through. */
+let letThrough: (allowed: boolean) => void;
+const slowGuard = () => new Promise<boolean>((resolve) => (letThrough = resolve));
+
 async function setup() {
   const view = await render('<router-outlet />', {
     imports: [RouterOutlet],
@@ -25,6 +33,8 @@ async function setup() {
       provideRouter([
         { path: 'profile/edit', component: EditProfile },
         { path: 'u/:username', component: Profile },
+        { path: 'other', component: OtherPage },
+        { path: 'slow', component: OtherPage, canActivate: [slowGuard] },
       ]),
     ],
   });
@@ -74,6 +84,29 @@ async function showProfile(http: HttpTestingController, profile: object) {
     ...profile,
   });
   await screen.findByRole('article');
+}
+
+/** Lets everything an answer sets off run, a navigation included. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+async function assertLockedUntilTheSaveEnds({ http }: Awaited<ReturnType<typeof open>>) {
+  const cancel = () => screen.queryByRole('link', { name: 'Cancel' });
+  type('Bio', 'New');
+  save();
+  const { patch } = await sentPatch(http);
+
+  await vi.waitFor(() => {
+    expect(field('Bio').readOnly).toBe(true);
+  });
+  expect(field('Display name').readOnly).toBe(true);
+  expect(cancel()).toBeNull();
+
+  patch.flush({}, { status: 503, statusText: 'Service Unavailable' });
+  await screen.findByRole('alert');
+
+  expect(field('Bio').readOnly).toBe(false);
+  expect(field('Display name').readOnly).toBe(false);
+  expect(cancel()).toBeTruthy();
 }
 
 describe('EditProfile', () => {
@@ -256,5 +289,38 @@ describe('EditProfile', () => {
     expect(router.url).toBe('/u/ada');
     expect(screen.getByRole('heading', { level: 1, name: 'Ada L.' })).toBeTruthy();
     http.expectNone({ method: 'PATCH', url: '/api/v1/me' });
+  });
+
+  it('locks the fields and offers no Cancel while a save is running', async () => {
+    await assertLockedUntilTheSaveEnds(await open());
+  });
+
+  it('does not pull a user back who left while the save was running', async () => {
+    const { http, router } = await open();
+    type('Bio', 'New');
+    save();
+    const { patch } = await sentPatch(http);
+
+    await router.navigateByUrl('/other');
+    patch.flush(ada);
+    await settle();
+
+    expect(router.url).toBe('/other');
+  });
+
+  it('does not override a navigation that is still under way when the save ends', async () => {
+    const { http, router } = await open();
+    type('Bio', 'New');
+    save();
+    const { patch } = await sentPatch(http);
+
+    const leaving = router.navigateByUrl('/slow');
+    await settle();
+    patch.flush(ada);
+    await settle();
+    letThrough(true);
+    await leaving;
+
+    expect(router.url).toBe('/slow');
   });
 });
