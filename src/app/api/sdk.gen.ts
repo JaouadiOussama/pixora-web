@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetUserProfileData, GetUserProfileErrors, GetUserProfileResponses } from './types.gen';
+import type { CreateProfilePhotoUploadData, CreateProfilePhotoUploadErrors, CreateProfilePhotoUploadResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetUserProfileData, GetUserProfileErrors, GetUserProfileResponses, RemoveProfilePhotoData, RemoveProfilePhotoErrors, RemoveProfilePhotoResponses, SetProfilePhotoData, SetProfilePhotoErrors, SetProfilePhotoResponses, UpdateCurrentUserData, UpdateCurrentUserErrors, UpdateCurrentUserResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,7 +22,9 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  * Get the signed-in user
  *
  * Returns the profile of the signed-in user. The first call after sign-up creates the profile
- * (authentication.md section 5), so it never answers 404 for a signed-in user.
+ * (authentication.md section 5), so it never answers 404 for a signed-in user. The response
+ * carries an `ETag`: send it back as `If-Match` in `PATCH /api/v1/me` (conventions 4.6).
+ * Setting or removing the profile photo changes the `ETag` too.
  *
  */
 export const getCurrentUser = <ThrowOnError extends boolean = false>(options?: Options<GetCurrentUserData, ThrowOnError>): RequestResult<GetCurrentUserResponses, GetCurrentUserErrors, ThrowOnError> => (options?.client ?? client).get<GetCurrentUserResponses, GetCurrentUserErrors, ThrowOnError>({
@@ -33,6 +35,141 @@ export const getCurrentUser = <ThrowOnError extends boolean = false>(options?: O
         }],
     url: '/api/v1/me',
     ...options
+});
+
+/**
+ * Update the signed-in user's display name and bio
+ *
+ * Changes the display name and the bio of the signed-in user. It always acts on the caller, whose
+ * identity comes from the session: the request has no user id, and no operation of this API
+ * writes to another user's profile (`/api/v1/users/{username}` is read-only).
+ *
+ * The body is a JSON Merge Patch (RFC 7396, `application/merge-patch+json`). A member that is
+ * absent stays as it is; a member that is `null`, empty, or empty after cleaning **removes** the
+ * field, and the profile then shows nothing in its place. `{}` is valid and changes nothing.
+ * Only `displayName` and `bio` can be patched: any other member, `username`, `email` and `id`
+ * included, is a `400` (`UNKNOWN_FIELD`).
+ *
+ * Each text is cleaned, then checked, as [ADR-0029](https://github.com/JaouadiOussama/pixora/blob/main/docs/decisions/0029-user-entered-text-is-counted-in-grapheme-clusters.md)
+ * says, and stored as cleaned. The response shows what was stored.
+ * - **Display name:** one line, 1 to 50 characters. Leading and trailing white space is removed.
+ * - **Bio:** up to 150 characters, line breaks included (each is one `\n`; `\r\n` and `\r` become `\n`).
+ * - A **character** is an extended grapheme cluster, what a person sees as one: an emoji is one
+ * character. `maxLength` in the schema is only the safety cap (10 × the limit, in code points).
+ *
+ * `If-Match` is required and must be the `ETag` of the last `GET /api/v1/me`, `PATCH /api/v1/me` or
+ * `PUT /api/v1/me/photo` response; setting or removing the photo changes it. A value that is not the
+ * current `ETag`, including a malformed one, gets `412`. A missing header, or `*` (which carries no
+ * version), gets `428`. A change that leaves the profile as it was keeps its `ETag`. A request that
+ * passes the checks and changes the profile returns the new `ETag`.
+ *
+ * The checks run in this order, and the first one that fails answers: the session (`401`), the
+ * content type (`415`), a body that cannot be read (`400` `BAD_REQUEST`), the `If-Match` header
+ * (`428`, then `412`), then the fields (`400` `VALIDATION_FAILED`). So a stale tab gets `412`, not
+ * field errors for an edit it could not save anyway (conventions 4.6).
+ *
+ */
+export const updateCurrentUser = <ThrowOnError extends boolean = false>(options: Options<UpdateCurrentUserData, ThrowOnError>): RequestResult<UpdateCurrentUserResponses, UpdateCurrentUserErrors, ThrowOnError> => (options.client ?? client).patch<UpdateCurrentUserResponses, UpdateCurrentUserErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me',
+    ...options,
+    headers: {
+        'Content-Type': 'application/merge-patch+json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove the signed-in user's profile photo
+ *
+ * Afterwards the profile has no `photo`, for everyone. A user with no photo gets `204` too, so the
+ * request is safe to repeat. There is no `If-Match`. Removing a photo changes the `ETag` of
+ * `GET /api/v1/me`: read the profile again before a `PATCH`.
+ *
+ */
+export const removeProfilePhoto = <ThrowOnError extends boolean = false>(options?: Options<RemoveProfilePhotoData, ThrowOnError>): RequestResult<RemoveProfilePhotoResponses, RemoveProfilePhotoErrors, ThrowOnError> => (options?.client ?? client).delete<RemoveProfilePhotoResponses, RemoveProfilePhotoErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me/photo',
+    ...options
+});
+
+/**
+ * Set the signed-in user's profile photo
+ *
+ * The last step of changing the profile photo
+ * ([ADR-0030](https://github.com/JaouadiOussama/pixora/blob/main/docs/decisions/0030-profile-photos.md)):
+ * after the file was sent to the presigned URL, the client sends the `uploadId` and the square the
+ * user picked. The service checks the content of the file, keeps only that square, turns it upright,
+ * removes all metadata and makes a 400 and a 128 pixel JPEG. They replace any earlier photo. A
+ * request that fails leaves the old photo.
+ *
+ * `crop` is in integer pixels of the **upright** image (after EXIF orientation, which browsers apply
+ * by default), with the origin at the top left.
+ *
+ * An upload can be saved for **30 minutes**, once. If the upload is already the current photo, the
+ * answer is `200` with the current profile, whatever the `crop`: a new `crop` is not applied. So the
+ * same save can safely be sent again, and cropping again needs a new upload.
+ *
+ * There is no `If-Match`: the photo is replaced as a whole, and the last save wins. The save does
+ * change the `ETag` of `GET /api/v1/me`, so a `PATCH /api/v1/me` sent with an older one gets `412`.
+ *
+ * The checks run in this order: the session (`401`), the content type (`415`), the body (`400`
+ * `BAD_REQUEST`, then `VALIDATION_FAILED`), the upload (`404`, `409`), a free processing slot
+ * (`503`), then the file and the crop (`400`). Once processing has started, a save that is refused or
+ * fails **uses up the upload**, so the client requests a new one. A `503` because processing is busy
+ * does not: send the same request again after `Retry-After`.
+ *
+ */
+export const setProfilePhoto = <ThrowOnError extends boolean = false>(options: Options<SetProfilePhotoData, ThrowOnError>): RequestResult<SetProfilePhotoResponses, SetProfilePhotoErrors, ThrowOnError> => (options.client ?? client).put<SetProfilePhotoResponses, SetProfilePhotoErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me/photo',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Request an upload for a new profile photo
+ *
+ * The first step of changing the profile photo
+ * ([ADR-0030](https://github.com/JaouadiOussama/pixora/blob/main/docs/decisions/0030-profile-photos.md)).
+ * The client declares the file it wants to upload and gets a presigned URL. It then sends the file
+ * with a `PUT` to that URL, straight to object storage, within **5 minutes**. The content type and
+ * the length are signed, so the `PUT` must send exactly the declared `contentType` and `size`.
+ * The URL needs no session cookie or CSRF token. An upload can be used for **30 minutes**, once.
+ *
+ * This does not change the profile. The declared values are only a first check: the content of
+ * the file is checked when the photo is saved.
+ *
+ * A user gets at most **10 uploads in any hour**. Only a request answered with `200` counts.
+ *
+ */
+export const createProfilePhotoUpload = <ThrowOnError extends boolean = false>(options: Options<CreateProfilePhotoUploadData, ThrowOnError>): RequestResult<CreateProfilePhotoUploadResponses, CreateProfilePhotoUploadErrors, ThrowOnError> => (options.client ?? client).post<CreateProfilePhotoUploadResponses, CreateProfilePhotoUploadErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me/photo/uploads',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

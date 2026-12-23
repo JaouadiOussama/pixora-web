@@ -17,6 +17,110 @@ export type CurrentUser = {
      * The email address the user signed up with. It is not verified in v1.
      */
     email: string;
+    /**
+     * The name the user chose to show. Absent until they set one.
+     */
+    displayName?: string;
+    /**
+     * A short text about the user. Absent until they write one.
+     */
+    bio?: string;
+    photo?: Photo;
+};
+
+/**
+ * The JSON Merge Patch of `PATCH /api/v1/me`. Each member is a string, to set the field, or `null`,
+ * to remove it. Other members are refused.
+ *
+ */
+export type CurrentUserPatch = {
+    /**
+     * The name to show, on one line. At most **50 characters** (extended grapheme clusters, so an
+     * emoji is one) after trimming; `maxLength` is the safety cap of 10 × 50 code points
+     * ([ADR-0029](https://github.com/JaouadiOussama/pixora/blob/main/docs/decisions/0029-user-entered-text-is-counted-in-grapheme-clusters.md)).
+     * Letters of any language, digits, spaces, punctuation and emoji are allowed. `null`, an empty
+     * value, or one that is empty after trimming removes the display name.
+     *
+     */
+    displayName?: string | null;
+    /**
+     * The bio, with line breaks. At most **150 characters** (extended grapheme clusters, so an
+     * emoji is one; a line break is one) after cleaning; `maxLength` is the safety cap of 10 × 150
+     * code points ([ADR-0029](https://github.com/JaouadiOussama/pixora/blob/main/docs/decisions/0029-user-entered-text-is-counted-in-grapheme-clusters.md)).
+     * `null`, an empty value, or one that is empty after trimming removes the bio.
+     *
+     */
+    bio?: string | null;
+};
+
+/**
+ * The profile photo: square, upright and without metadata. Absent from a profile when the user has
+ * none. The URLs are relative to the app origin; use them as given and never build them. A new
+ * photo has new URLs.
+ *
+ */
+export type Photo = {
+    /**
+     * The photo at 400 × 400 pixels.
+     */
+    url: string;
+    /**
+     * The photo at 128 × 128 pixels.
+     */
+    smallUrl: string;
+};
+
+export type PhotoSaveRequest = {
+    /**
+     * The `uploadId` of `POST /api/v1/me/photo/uploads`.
+     */
+    uploadId: string;
+    crop: PhotoCrop;
+};
+
+/**
+ * The square to keep, in pixels of the upright image, origin at the top left. A square that doesn't
+ * fit in the image, a value under its minimum included, gets `PHOTO_CROP_INVALID`.
+ *
+ */
+export type PhotoCrop = {
+    /**
+     * The left edge of the square.
+     */
+    x: number;
+    /**
+     * The top edge of the square.
+     */
+    y: number;
+    /**
+     * The width and height of the square.
+     */
+    size: number;
+};
+
+/**
+ * The photo file the client is about to upload.
+ */
+export type PhotoUploadRequest = {
+    /**
+     * The media type of the file, one of `image/jpeg`, `image/png` or `image/webp`.
+     */
+    contentType: string;
+    /**
+     * The exact size of the file in bytes, at most 10 MB (10485760 bytes).
+     */
+    size: number;
+};
+
+export type PhotoUpload = {
+    /**
+     * Identifies the upload when the photo is saved. Treat it as an opaque string.
+     */
+    uploadId: string;
+    /**
+     * The presigned URL to `PUT` the file to. Use it as given and keep it out of logs.
+     */
+    url: string;
 };
 
 /**
@@ -41,6 +145,7 @@ export type UserProfile = {
      * A short text about the user. Absent until they write one.
      */
     bio?: string;
+    photo?: Photo;
 };
 
 /**
@@ -69,6 +174,31 @@ export type Problem = {
      * The OpenTelemetry trace id, to find the request in Jaeger.
      */
     traceId?: string;
+    /**
+     * On a `400` that comes from invalid fields, one entry per invalid field. Absent otherwise.
+     */
+    errors?: Array<FieldError>;
+};
+
+/**
+ * One invalid field of a request.
+ */
+export type FieldError = {
+    /**
+     * The path of the field in the request body, with dots for nested fields (`crop.size`).
+     */
+    field: string;
+    /**
+     * A stable, machine-readable code in UPPER_SNAKE_CASE; clients choose their message from it and must
+     * accept codes they don't know yet. The codes are listed in
+     * [problem-types.md](https://github.com/JaouadiOussama/pixora/blob/main/contracts/problem-types.md#validation-failed).
+     *
+     */
+    code: string;
+    /**
+     * A human-readable explanation, for logs. Clients choose their message from `code`.
+     */
+    message?: string;
 };
 
 export type GetCurrentUserData = {
@@ -107,6 +237,233 @@ export type GetCurrentUserResponses = {
 };
 
 export type GetCurrentUserResponse = GetCurrentUserResponses[keyof GetCurrentUserResponses];
+
+export type UpdateCurrentUserData = {
+    body: CurrentUserPatch;
+    headers: {
+        /**
+         * The `ETag` of the profile the client edited, exactly as received.
+         */
+        'If-Match': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/me';
+};
+
+export type UpdateCurrentUserErrors = {
+    /**
+     * The body is not a valid patch; nothing is saved. Two cases:
+     * - A field is invalid: `type` is `validation-failed` and `errors` lists each invalid field with its
+     * `code`, as in the [problem catalog](https://github.com/JaouadiOussama/pixora/blob/main/contracts/problem-types.md#validation-failed).
+     * - There is no field to name: the body is not JSON, or is JSON that is not an object (`[]`, `"x"`,
+     * `null`; RFC 7396 would let such a value replace the whole profile). `type` is `about:blank`,
+     * `code` is `BAD_REQUEST` and there is no `errors`.
+     *
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * The `If-Match` value is not the current `ETag`, for example because the profile was edited in another tab. Nothing is saved; the client reads the profile again.
+     */
+    412: Problem;
+    /**
+     * The `Content-Type` is not `application/merge-patch+json`. The `Accept-Patch` header says which patch format the operation accepts.
+     */
+    415: Problem;
+    /**
+     * The request has no `If-Match` header, or its value is `*`, which carries no version.
+     */
+    428: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type UpdateCurrentUserError = UpdateCurrentUserErrors[keyof UpdateCurrentUserErrors];
+
+export type UpdateCurrentUserResponses = {
+    /**
+     * The profile after the update.
+     */
+    200: CurrentUser;
+};
+
+export type UpdateCurrentUserResponse = UpdateCurrentUserResponses[keyof UpdateCurrentUserResponses];
+
+export type RemoveProfilePhotoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/photo';
+};
+
+export type RemoveProfilePhotoErrors = {
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type RemoveProfilePhotoError = RemoveProfilePhotoErrors[keyof RemoveProfilePhotoErrors];
+
+export type RemoveProfilePhotoResponses = {
+    /**
+     * The user has no profile photo.
+     */
+    204: void;
+};
+
+export type RemoveProfilePhotoResponse = RemoveProfilePhotoResponses[keyof RemoveProfilePhotoResponses];
+
+export type SetProfilePhotoData = {
+    body: PhotoSaveRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/photo';
+};
+
+export type SetProfilePhotoErrors = {
+    /**
+     * The photo is not changed. The file or the crop is refused (one `code` each, in the
+     * [problem catalog](https://github.com/JaouadiOussama/pixora/blob/main/contracts/problem-types.md)),
+     * a field is invalid (`VALIDATION_FAILED`, with `errors`), or the body is not a JSON object
+     * (`BAD_REQUEST`).
+     *
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * The caller has no upload with this `uploadId`.
+     */
+    404: Problem;
+    /**
+     * The upload expired or was already used.
+     */
+    409: Problem;
+    /**
+     * The `Content-Type` is not `application/json`.
+     */
+    415: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * Another photo is being processed (with `Retry-After`; the upload can still be saved), or a
+     * dependency of the service is unavailable.
+     *
+     */
+    503: Problem;
+};
+
+export type SetProfilePhotoError = SetProfilePhotoErrors[keyof SetProfilePhotoErrors];
+
+export type SetProfilePhotoResponses = {
+    /**
+     * The profile with its new photo.
+     */
+    200: CurrentUser;
+};
+
+export type SetProfilePhotoResponse = SetProfilePhotoResponses[keyof SetProfilePhotoResponses];
+
+export type CreateProfilePhotoUploadData = {
+    body: PhotoUploadRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/photo/uploads';
+};
+
+export type CreateProfilePhotoUploadErrors = {
+    /**
+     * No upload is created. Either a field is invalid (`VALIDATION_FAILED`, one entry in `errors` per
+     * field, see the [problem catalog](https://github.com/JaouadiOussama/pixora/blob/main/contracts/problem-types.md#validation-failed)),
+     * or the body is not a JSON object (`BAD_REQUEST`, no `errors`).
+     *
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * The `Content-Type` is not `application/json`.
+     */
+    415: Problem;
+    /**
+     * The caller already got 10 uploads in the last hour, or is rate limited by the gateway.
+     * `Retry-After` says when to try again.
+     *
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type CreateProfilePhotoUploadError = CreateProfilePhotoUploadErrors[keyof CreateProfilePhotoUploadErrors];
+
+export type CreateProfilePhotoUploadResponses = {
+    /**
+     * The upload to send the file to.
+     */
+    200: PhotoUpload;
+};
+
+export type CreateProfilePhotoUploadResponse = CreateProfilePhotoUploadResponses[keyof CreateProfilePhotoUploadResponses];
 
 export type GetUserProfileData = {
     body?: never;
