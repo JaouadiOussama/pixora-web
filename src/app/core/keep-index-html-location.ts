@@ -1,5 +1,5 @@
-import { Location, LocationStrategy } from '@angular/common';
-import { inject, Injectable, Provider } from '@angular/core';
+import { Location } from '@angular/common';
+import { Injectable, Provider } from '@angular/core';
 
 /**
  * `Location` removes a trailing `/index.html` from every address before the router sees it, so
@@ -15,8 +15,5 @@ class KeepIndexHtmlLocation extends Location {
 }
 
 export function provideKeepIndexHtmlLocation(): Provider {
-  return {
-    provide: Location,
-    useFactory: () => new KeepIndexHtmlLocation(inject(LocationStrategy)),
-  };
+  return { provide: Location, useClass: KeepIndexHtmlLocation };
 }
