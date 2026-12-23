@@ -12,8 +12,10 @@ import { Logout } from '../auth/logout';
   styles: `
     header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 0.75rem 1.5rem;
       padding: 0.75rem 1.5rem;
       background: var(--pixora-surface);
       border-bottom: 1px solid var(--pixora-border);
@@ -23,8 +25,9 @@ import { Logout } from '../auth/logout';
     }
     nav {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1.5rem;
+      gap: 0.75rem 1.5rem;
     }
     p {
       margin: 0;

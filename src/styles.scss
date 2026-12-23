@@ -20,6 +20,8 @@ body {
   background: var(--pixora-background);
   color: var(--pixora-ink);
   font-family: var(--pixora-font);
+  /* A username or a bio word can be longer than a phone is wide: break it, don't scroll. */
+  overflow-wrap: anywhere;
 }
 
 :focus-visible {
