@@ -135,4 +135,38 @@ describe('routes', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
   });
+
+  it("replaces another user's profile with the error when the session check fails", async () => {
+    const { http, router } = await setup();
+    const first = router.navigateByUrl('/u/sara.k');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await first;
+    (await vi.waitFor(() => http.expectOne('/api/v1/users/sara.k'))).flush({
+      id: 'u-2',
+      username: 'sara.k',
+      displayName: 'Sara K.',
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
+
+    const second = router.navigateByUrl('/u/ali');
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(problem, {
+      status: 503,
+      statusText: 'Service Unavailable',
+    });
+    await second;
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Sara K.' })).toBeNull();
+
+    screen.getByRole('button', { name: 'Try again' }).click();
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    (await vi.waitFor(() => http.expectOne('/api/v1/users/ali'))).flush({
+      id: 'u-3',
+      username: 'ali',
+      displayName: 'Ali B.',
+    });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ali B.' })).toBeTruthy();
+    expect(router.url).toBe('/u/ali');
+  });
 });
