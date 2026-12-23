@@ -1,11 +1,13 @@
+import { Location } from '@angular/common';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
-import { render, screen } from '@testing-library/angular';
+import { fireEvent, render, screen } from '@testing-library/angular';
 import { provideApi } from '../provide-api';
 import { Auth } from './auth';
 import { authGuard } from './auth-guard';
 import { LoginRedirect } from './login-redirect';
+import { sessionUnavailableRoute } from './session-unavailable';
 
 @Component({ template: `<p>Your private photos</p>` })
 class Private {}
@@ -26,7 +28,10 @@ async function setup() {
     providers: [
       provideApi(),
       provideHttpClientTesting(),
-      provideRouter([{ path: 'private', component: Private, canActivate: [authGuard] }]),
+      provideRouter([
+        { path: 'private', component: Private, canActivate: [authGuard] },
+        sessionUnavailableRoute,
+      ]),
       { provide: LoginRedirect, useValue: login },
     ],
   });
@@ -36,6 +41,7 @@ async function setup() {
     auth: injector.get(Auth),
     http: injector.get(HttpTestingController),
     router: injector.get(Router),
+    location: injector.get(Location),
   };
 }
 
@@ -74,14 +80,97 @@ describe('authGuard', () => {
     expect(await screen.findByText('Your private photos')).toBeTruthy();
   });
 
-  it('renders nothing and does not start login when /api/v1/me is unavailable', async () => {
-    const { login } = await visitAnsweredWith(problem, {
-      status: 503,
-      statusText: 'Service Unavailable',
-    });
+  const unavailable = { status: 503, statusText: 'Service Unavailable' };
+  const tryAgain = () => screen.getByRole('button', { name: 'Try again' });
 
+  it('shows an error with Try again and keeps the address when /api/v1/me is unavailable', async () => {
+    const { login, location } = await visitAnsweredWith(problem, unavailable);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('could not check');
+    expect(tryAgain()).toBeTruthy();
+    expect(location.path()).toBe('/private');
     expect(screen.queryByText('Your private photos')).toBeNull();
     expect(login.start).not.toHaveBeenCalled();
+  });
+
+  it('opens the page when Try again succeeds', async () => {
+    const { http, location } = await visitAnsweredWith(problem, unavailable);
+    await screen.findByRole('alert');
+
+    fireEvent.click(tryAgain());
+    const request = await nextMeRequest(http);
+    expect((await screen.findByRole('status')).textContent).toContain('Trying again');
+    request.flush(user);
+
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(location.path()).toBe('/private');
+  });
+
+  it('shows the error again when Try again fails too', async () => {
+    const { http } = await visitAnsweredWith(problem, unavailable);
+    await screen.findByRole('alert');
+
+    fireEvent.click(tryAgain());
+    (await nextMeRequest(http)).flush(problem, unavailable);
+
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('Your private photos')).toBeNull();
+  });
+
+  it('keeps loading and sends one request when Try again is clicked twice', async () => {
+    const { http } = await visitAnsweredWith(problem, unavailable);
+    await screen.findByRole('alert');
+
+    fireEvent.click(tryAgain());
+    const request = await nextMeRequest(http);
+    fireEvent.click(tryAgain());
+    // A second check would send its request within a turn of the event loop.
+    await new Promise((resolve) => setTimeout(resolve));
+
+    http.expectNone('/api/v1/me');
+    expect(screen.getByRole('status').textContent).toContain('Trying again');
+    expect(screen.queryByRole('alert')).toBeNull();
+    request.flush(user);
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+  });
+
+  it('checks again when Back returns to a page whose check had failed', async () => {
+    const { http, router, location } = await visitAnsweredWith(problem, unavailable);
+    router.setUpLocationChangeListener();
+    await router.navigateByUrl('/');
+
+    location.back();
+    (await nextMeRequest(http)).flush(user);
+
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(location.path()).toBe('/private');
+  });
+
+  it('checks the page asked for when the error address is opened again, as on a reload', async () => {
+    const { http, router, location } = await setup();
+
+    const navigation = router.navigateByUrl('/session-unavailable?returnUrl=%2Fprivate');
+    (await nextMeRequest(http)).flush(user);
+    await navigation;
+
+    expect(await screen.findByText('Your private photos')).toBeTruthy();
+    expect(location.path()).toBe('/private');
+  });
+
+  it('starts login when Try again finds the session gone', async () => {
+    const { http, login } = await visitAnsweredWith(problem, unavailable);
+    await screen.findByRole('alert');
+
+    fireEvent.click(tryAgain());
+    (await nextMeRequest(http)).flush(problem, { status: 401, statusText: 'Unauthorized' });
+
+    await vi.waitFor(() => {
+      expect(login.start).toHaveBeenCalledOnce();
+    });
+    expect(screen.queryByText('Your private photos')).toBeNull();
   });
 
   it('asks /api/v1/me again on every navigation to a guarded page', async () => {
@@ -108,14 +197,15 @@ describe('authGuard', () => {
     expect(login.start).toHaveBeenCalledOnce();
   });
 
-  it('renders nothing and does not start login when the recheck finds /api/v1/me unavailable', async () => {
+  it('shows the error in place of the page when the recheck finds /api/v1/me unavailable', async () => {
     const { http, router, login } = await visitAnsweredWith(user);
     await router.navigateByUrl('/');
 
     const navigation = router.navigateByUrl('/private');
-    (await nextMeRequest(http)).flush(problem, { status: 503, statusText: 'Service Unavailable' });
+    (await nextMeRequest(http)).flush(problem, unavailable);
     await navigation;
 
+    expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByText('Your private photos')).toBeNull();
     expect(login.start).not.toHaveBeenCalled();
   });

@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth-guard';
+import { sessionUnavailableRoute } from './core/auth/session-unavailable';
 
 export const routes: Routes = [
   {
@@ -32,5 +33,6 @@ export const routes: Routes = [
     canActivate: [authGuard],
     loadComponent: () => import('./profile/edit-profile').then((m) => m.EditProfile),
   },
+  sessionUnavailableRoute,
   { path: '**', redirectTo: '' },
 ];
