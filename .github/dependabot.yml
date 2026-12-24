@@ -40,3 +40,17 @@ updates:
     commit-message:
       prefix: build
       include: scope
+  # Base images are pinned by digest, so this is how a newer build of the same tag (OS fixes, Node patches) arrives.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # Node stays on its major: a new one needs an ADR (hub ADR-0023). Digest and patch updates still come through.
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+    commit-message:
+      prefix: build
+      include: scope
