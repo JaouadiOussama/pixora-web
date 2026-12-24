@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { ActivatedRoute, CanMatchFn, RedirectCommand, Route, Router } from '@angular/router';
 
 const path = 'session-unavailable';
-/** Marks the navigation the guard makes. It isn't saved in the history entry. */
+/** Marks the navigation to the error. It isn't saved in the history entry. */
 const failedCheck = Symbol('failed session check');
 
 /**
@@ -16,8 +16,17 @@ export function redirectToSessionUnavailable(router: Router, returnUrl: string):
   });
 }
 
+/** Puts the error in place of the page on screen, under the same address. */
+export function showSessionUnavailable(router: Router): Promise<boolean> {
+  const { redirectTo, navigationBehaviorOptions } = redirectToSessionUnavailable(
+    router,
+    router.url,
+  );
+  return router.navigateByUrl(redirectTo, navigationBehaviorOptions);
+}
+
 /**
- * Shows the error only to the guard's own redirect. The router saves this route in the history
+ * Shows the error only to this app's own redirects. The router saves this route in the history
  * entry, so a reload, Back or Forward would open the old error again: they go to the page asked
  * for instead, and its guard checks the session again.
  */
