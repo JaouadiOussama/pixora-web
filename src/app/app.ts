@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { PageRestore } from './core/auth/page-restore';
 import { Header } from './core/layout/header';
 
 @Component({
@@ -7,8 +8,10 @@ import { Header } from './core/layout/header';
   imports: [Header, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-header />
-    <main><router-outlet /></main>
+    <app-header [hidden]="restore.checking()" />
+    <main [hidden]="restore.checking()"><router-outlet /></main>
   `,
 })
-export class App {}
+export class App {
+  protected readonly restore = inject(PageRestore);
+}
