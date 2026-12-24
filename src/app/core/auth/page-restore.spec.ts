@@ -102,7 +102,7 @@ describe('a restored page on screen', () => {
 
   const header = () => screen.queryByRole('banner');
 
-  async function open(path: string) {
+  async function start() {
     const login = { start: vi.fn() };
     const reload = { start: vi.fn() };
     const view = await render(App, {
@@ -121,13 +121,6 @@ describe('a restored page on screen', () => {
     const injector = view.fixture.debugElement.injector;
     const http = injector.get(HttpTestingController);
     injector.get(PageRestore).watch();
-
-    const navigation = injector.get(Router).navigateByUrl(path);
-    if (path === '/private') {
-      (await nextMeRequest(http)).flush(user);
-    }
-    await navigation;
-    await screen.findByRole('heading');
     // Lets an answered check act and the screen follow.
     const settle = async () => {
       await new Promise((resolve) => setTimeout(resolve));
@@ -140,7 +133,19 @@ describe('a restored page on screen', () => {
       settle,
       auth: injector.get(Auth),
       location: injector.get(Location),
+      router: injector.get(Router),
     };
+  }
+
+  async function open(path: string) {
+    const view = await start();
+    const navigation = view.router.navigateByUrl(path);
+    if (path === '/private') {
+      (await nextMeRequest(view.http)).flush(user);
+    }
+    await navigation;
+    await screen.findByRole('heading');
+    return view;
   }
 
   async function restore(path: string) {
@@ -182,6 +187,51 @@ describe('a restored page on screen', () => {
     });
     await new Promise((resolve) => setTimeout(resolve));
     expect(privateContent()).toBeNull();
+  });
+
+  it('shows a restored public page signed out, without starting the login, when the check answers 401', async () => {
+    const { auth, http, login, settle } = await open('/welcome');
+    const loading = auth.load();
+    (await nextMeRequest(http)).flush(user);
+    await loading;
+    await settle();
+    expect(header()).toBeTruthy();
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush({}, unauthorized);
+    await settle();
+
+    expect(screen.getByRole('heading', { name: 'Share your photos' })).toBeTruthy();
+    expect(header()).toBeNull();
+    expect(login.start).not.toHaveBeenCalled();
+  });
+
+  it('starts login when a restored page has no active route and the check answers 401', async () => {
+    const { http, login, router, settle } = await start();
+    // A signed-out visitor opened a private address: the guard refused it, so no page is there.
+    const navigation = router.navigateByUrl('/private');
+    (await nextMeRequest(http)).flush({}, unauthorized);
+    await navigation;
+    login.start.mockClear();
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush({}, unauthorized);
+    await settle();
+
+    expect(login.start).toHaveBeenCalledOnce();
+  });
+
+  it('starts login when the check of a restored session error page answers 401', async () => {
+    const { check, http, login, settle } = await restore('/private');
+    check.flush({}, unavailable);
+    await screen.findByRole('alert');
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush({}, unauthorized);
+    await settle();
+
+    expect(login.start).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows an error with Try again and removes the private content when the check fails', async () => {
