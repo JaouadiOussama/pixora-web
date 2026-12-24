@@ -1,17 +1,17 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { Route, Router } from '@angular/router';
 import { Auth } from './auth';
 import { authGuard } from './auth-guard';
 import { LoginRedirect } from './login-redirect';
 import { PageReload } from './page-reload';
-import { showSessionUnavailable } from './session-unavailable';
+import { SessionUnavailable, showSessionUnavailable } from './session-unavailable';
 
 /**
  * The Back button can restore a page from the back-forward cache with the old content, even
- * after logout. A restored page hides the private content, then asks `GET /api/v1/me` again:
- * a 401 starts the login, another user reloads the page, and any other failure puts
- * `authGuard`'s error in the page's place.
+ * after logout. A restored page is hidden, then `GET /api/v1/me` is asked again. A public page
+ * shows again whatever the answer is. Otherwise a 401 starts the login, another user reloads
+ * the page, and any other failure puts `authGuard`'s error in the page's place.
  */
 @Injectable({ providedIn: 'root' })
 export class PageRestore {
@@ -52,7 +52,7 @@ export class PageRestore {
     if (check !== this.#checks) {
       return;
     }
-    if (this.#auth.status() === 'anonymous') {
+    if (this.#auth.status() === 'anonymous' && !this.#onPublicPage()) {
       // The content stays hidden while the browser leaves for the login.
       this.#login.start();
       return;
@@ -70,7 +70,19 @@ export class PageRestore {
   }
 
   #onGuardedPage(): boolean {
-    const route = this.#router.routerState.snapshot.root.firstChild?.routeConfig;
-    return route?.canActivate?.includes(authGuard) ?? false;
+    return this.#activeRoute()?.canActivate?.includes(authGuard) ?? false;
+  }
+
+  /**
+   * Not simply "not guarded": no route is active after the guard refused one, and the session
+   * error stands in for a page that needs an account.
+   */
+  #onPublicPage(): boolean {
+    const route = this.#activeRoute();
+    return !!route && !this.#onGuardedPage() && route.component !== SessionUnavailable;
+  }
+
+  #activeRoute(): Route | null | undefined {
+    return this.#router.routerState.snapshot.root.firstChild?.routeConfig;
   }
 }
