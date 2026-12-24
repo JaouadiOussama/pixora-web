@@ -30,7 +30,7 @@ export function showSessionUnavailable(router: Router): Promise<boolean> {
  * entry, so a reload, Back or Forward would open the old error again: they go to the page asked
  * for instead, and its guard checks the session again.
  */
-const onlyFromTheGuard: CanMatchFn = () => {
+const onlyAfterAFailedCheck: CanMatchFn = () => {
   const router = inject(Router);
   const navigation = router.currentNavigation();
   const returnUrl = navigation?.extractedUrl.queryParams['returnUrl'] as string | undefined;
@@ -89,6 +89,6 @@ export class SessionUnavailable {
 export const sessionUnavailableRoute: Route = {
   path,
   title: 'Pixora',
-  canMatch: [onlyFromTheGuard],
+  canMatch: [onlyAfterAFailedCheck],
   component: SessionUnavailable,
 };

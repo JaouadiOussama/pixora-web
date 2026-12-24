@@ -9,11 +9,13 @@ import { provideApi } from '../provide-api';
 import { Auth } from './auth';
 import { authGuard } from './auth-guard';
 import { LoginRedirect } from './login-redirect';
+import { PageReload } from './page-reload';
 import { PageRestore } from './page-restore';
 import { provideAuth } from './provide-auth';
 import { sessionUnavailableRoute } from './session-unavailable';
 
 const user = { id: 'u-1', username: 'ada', email: 'ada@example.com' };
+const otherUser = { id: 'u-2', username: 'bob', email: 'bob@example.com' };
 
 const nextMeRequest = (http: HttpTestingController) =>
   vi.waitFor(() => http.expectOne('/api/v1/me'));
@@ -98,8 +100,11 @@ describe('a restored page on screen', () => {
   const privateContent = () => screen.queryByRole('heading', { name: 'Your private photos' });
   const note = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Note' });
 
+  const header = () => screen.queryByRole('banner');
+
   async function open(path: string) {
     const login = { start: vi.fn() };
+    const reload = { start: vi.fn() };
     const view = await render(App, {
       providers: [
         provideApi(),
@@ -110,6 +115,7 @@ describe('a restored page on screen', () => {
           sessionUnavailableRoute,
         ]),
         { provide: LoginRedirect, useValue: login },
+        { provide: PageReload, useValue: reload },
       ],
     });
     const injector = view.fixture.debugElement.injector;
@@ -122,7 +128,19 @@ describe('a restored page on screen', () => {
     }
     await navigation;
     await screen.findByRole('heading');
-    return { login, http, location: injector.get(Location) };
+    // Lets an answered check act and the screen follow.
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      await view.fixture.whenStable();
+    };
+    return {
+      login,
+      reload,
+      http,
+      settle,
+      auth: injector.get(Auth),
+      location: injector.get(Location),
+    };
   }
 
   async function restore(path: string) {
@@ -199,5 +217,89 @@ describe('a restored page on screen', () => {
     expect(await screen.findByRole('heading', { name: 'Share your photos' })).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(location.path()).toBe('/welcome');
+  });
+
+  it('reloads, with everything still hidden, when someone else is signed in', async () => {
+    const { check, reload, settle } = await restore('/private');
+
+    check.flush(otherUser);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
+    expect(privateContent()).toBeNull();
+    expect(header()).toBeNull();
+  });
+
+  it('reloads when someone else signed in after a restore that answered 401', async () => {
+    const { check, http, reload, settle } = await restore('/private');
+    check.flush({}, unauthorized);
+    await settle();
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush(otherUser);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
+    expect(privateContent()).toBeNull();
+  });
+
+  it('shows the page to the same user after a restore that answered 401', async () => {
+    const { check, http, reload, settle } = await restore('/private');
+    check.flush({}, unauthorized);
+    await settle();
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush(user);
+    await settle();
+
+    expect(privateContent()).toBeTruthy();
+    expect(header()).toBeTruthy();
+    expect(reload.start).not.toHaveBeenCalled();
+  });
+
+  it('reloads when it is no longer known who the page was showing', async () => {
+    const { auth, http, reload, settle } = await open('/private');
+    // As after a 401 from another API call.
+    auth.clear();
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush(otherUser);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
+    expect(privateContent()).toBeNull();
+  });
+
+  async function restoreTwice() {
+    const view = await restore('/private');
+    pageshow(true);
+    return { ...view, newerCheck: await nextMeRequest(view.http) };
+  }
+
+  it('keeps everything hidden when an older check answers 200 before the newer one answers 401', async () => {
+    const { check, newerCheck, login, settle } = await restoreTwice();
+
+    check.flush(user);
+    await settle();
+    expect(privateContent()).toBeNull();
+    expect(header()).toBeNull();
+
+    newerCheck.flush({}, unauthorized);
+    await settle();
+    expect(privateContent()).toBeNull();
+    expect(header()).toBeNull();
+    expect(login.start).toHaveBeenCalledOnce();
+  });
+
+  it('keeps everything hidden when an older check answers 200 after a newer 401', async () => {
+    const { check, newerCheck, settle } = await restoreTwice();
+
+    newerCheck.flush({}, unauthorized);
+    await settle();
+    check.flush(user);
+    await settle();
+
+    expect(privateContent()).toBeNull();
+    expect(header()).toBeNull();
   });
 });

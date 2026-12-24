@@ -8,7 +8,7 @@ import { Header } from './core/layout/header';
   imports: [Header, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-header />
+    <app-header [hidden]="restore.checking()" />
     <main [hidden]="restore.checking()"><router-outlet /></main>
   `,
 })
