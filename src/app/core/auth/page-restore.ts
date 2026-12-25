@@ -11,7 +11,8 @@ import { SessionUnavailable, showSessionUnavailable } from './session-unavailabl
  * The Back button can restore a page from the back-forward cache with the old content, even
  * after logout. A restored page is hidden, then `GET /api/v1/me` is asked again. A public page
  * shows again whatever the answer is. Otherwise a 401 starts the login, another user reloads
- * the page, and any other failure puts `authGuard`'s error in the page's place.
+ * the page, and any other failure puts `authGuard`'s error in the page's place. A page with no
+ * active route is empty, so it is treated as one that needs an account.
  */
 @Injectable({ providedIn: 'root' })
 export class PageRestore {
@@ -57,11 +58,14 @@ export class PageRestore {
       this.#login.start();
       return;
     }
-    if (this.#onGuardedPage()) {
+    // No active route: the first page never opened (refused, or its code didn't load).
+    const empty = !this.#activeRoute();
+    if (empty || this.#onGuardedPage()) {
       if (this.#auth.status() === 'unavailable') {
         await showSessionUnavailable(this.#router);
-      } else if (this.#auth.user()?.id !== this.#pageUser) {
-        // Someone else is signed in, or it isn't known whose page this is: start afresh.
+      } else if (empty || this.#auth.user()?.id !== this.#pageUser) {
+        // Nothing to show again, someone else is signed in, or it isn't known whose page this
+        // is: start afresh.
         this.#reload.start();
         return;
       }
