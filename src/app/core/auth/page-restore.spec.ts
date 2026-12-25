@@ -112,6 +112,11 @@ describe('a restored page on screen', () => {
         provideRouter([
           { path: 'private', component: Private, canActivate: [authGuard] },
           { path: 'welcome', component: Public },
+          {
+            path: 'broken',
+            canActivate: [authGuard],
+            loadComponent: () => Promise.reject(new Error('the page code did not load')),
+          },
           sessionUnavailableRoute,
         ]),
         { provide: LoginRedirect, useValue: login },
@@ -236,6 +241,19 @@ describe('a restored page on screen', () => {
 
     expect(reload.start).toHaveBeenCalledOnce();
     expect(header()).toBeNull();
+  });
+
+  it('reloads a restored page whose code failed to load, even for the same user', async () => {
+    const { http, reload, router, settle } = await start();
+    const navigation = router.navigateByUrl('/broken');
+    (await nextMeRequest(http)).flush(user);
+    await expect(navigation).rejects.toThrow('did not load');
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush(user);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
   });
 
   it('shows the error with Try again, at the same address, when a restored page has no active route and the check fails', async () => {

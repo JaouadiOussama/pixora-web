@@ -58,13 +58,14 @@ export class PageRestore {
       this.#login.start();
       return;
     }
-    // No active route: the guard refused the first page, so there is nothing to show again.
-    if (!this.#activeRoute() || this.#onGuardedPage()) {
+    // No active route: the first page never opened (refused, or its code didn't load).
+    const empty = !this.#activeRoute();
+    if (empty || this.#onGuardedPage()) {
       if (this.#auth.status() === 'unavailable') {
         await showSessionUnavailable(this.#router);
-      } else if (this.#auth.user()?.id !== this.#pageUser) {
-        // Someone else is signed in, or it isn't known whose page this is: start afresh.
-        // An empty page has no known user, so it always reloads.
+      } else if (empty || this.#auth.user()?.id !== this.#pageUser) {
+        // Nothing to show again, someone else is signed in, or it isn't known whose page this
+        // is: start afresh.
         this.#reload.start();
         return;
       }
