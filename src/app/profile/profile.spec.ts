@@ -1,11 +1,20 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { render, screen } from '@testing-library/angular';
+import type { UserProfile } from '../api';
 import { Auth } from '../core/auth/auth';
 import { provideApi } from '../core/provide-api';
 import { Profile } from './profile';
 
-const sara = { id: 'u-2', username: 'sara.k', displayName: 'Sara K.', bio: 'Street photography.' };
+const sara: UserProfile = {
+  id: 'u-2',
+  username: 'sara.k',
+  displayName: 'Sara K.',
+  bio: 'Street photography.',
+  followedByMe: false,
+  followerCount: 0,
+  followingCount: 0,
+};
 const problem = { title: 'Not Found', status: 404, code: 'PROFILE_NOT_FOUND' };
 
 async function setup(path: string) {
@@ -65,7 +74,8 @@ describe('Profile', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'tom_87' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Profile photo of tom_87' })).toBeTruthy();
-    expect(screen.getByRole('article').textContent.trim()).toBe('tom_87');
+    // Nothing but the username and the button.
+    expect(screen.getByRole('article').textContent.trim()).toBe('tom_87 Follow');
   });
 
   it('shows the username the API returns when the address has other capitals', async () => {
@@ -119,14 +129,13 @@ describe('Profile', () => {
     expect(screen.queryByText('Sara K.')).toBeNull();
   });
 
-  it('shows no counts, posts or Follow button', async () => {
+  it('shows no counts or posts', async () => {
     const { http } = await setup('/u/sara.k');
 
     (await request(http, '/api/v1/users/sara.k')).flush(sara);
     await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
 
     expect(screen.queryByText(/posts|followers|following/i)).toBeNull();
-    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
   });
 

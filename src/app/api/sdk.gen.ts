@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateProfilePhotoUploadData, CreateProfilePhotoUploadErrors, CreateProfilePhotoUploadResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetUserProfileData, GetUserProfileErrors, GetUserProfileResponses, RemoveProfilePhotoData, RemoveProfilePhotoErrors, RemoveProfilePhotoResponses, SetProfilePhotoData, SetProfilePhotoErrors, SetProfilePhotoResponses, UpdateCurrentUserData, UpdateCurrentUserErrors, UpdateCurrentUserResponses } from './types.gen';
+import type { CreateProfilePhotoUploadData, CreateProfilePhotoUploadErrors, CreateProfilePhotoUploadResponses, FollowUserData, FollowUserErrors, FollowUserResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetUserProfileData, GetUserProfileErrors, GetUserProfileResponses, ListFollowersData, ListFollowersErrors, ListFollowersResponses, ListFollowingData, ListFollowingErrors, ListFollowingResponses, RemoveProfilePhotoData, RemoveProfilePhotoErrors, RemoveProfilePhotoResponses, SetProfilePhotoData, SetProfilePhotoErrors, SetProfilePhotoResponses, UnfollowUserData, UnfollowUserErrors, UnfollowUserResponses, UpdateCurrentUserData, UpdateCurrentUserErrors, UpdateCurrentUserResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -189,5 +189,99 @@ export const getUserProfile = <ThrowOnError extends boolean = false>(options: Op
             type: 'apiKey'
         }],
     url: '/api/v1/users/{username}',
+    ...options
+});
+
+/**
+ * List who follows a user
+ *
+ * The people who follow this user, the most recent follow first. Any signed-in user can read
+ * anyone's list: every account is public in v1. The username is matched ignoring capitals, as in
+ * `GET /api/v1/users/{username}`.
+ *
+ * The list is paged (conventions 4.6). Following `nextCursor` to the last page shows nobody twice
+ * and skips nobody who stays in the list the whole time. Someone who follows in the meantime
+ * appears only when the list is read again from the first page.
+ *
+ * The checks run in this order: the session (`401`), `limit` and `cursor` (`400`), then the
+ * username (`404`).
+ *
+ */
+export const listFollowers = <ThrowOnError extends boolean = false>(options: Options<ListFollowersData, ThrowOnError>): RequestResult<ListFollowersResponses, ListFollowersErrors, ThrowOnError> => (options.client ?? client).get<ListFollowersResponses, ListFollowersErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/users/{username}/followers',
+    ...options
+});
+
+/**
+ * List whom a user follows
+ *
+ * The people this user follows, the most recent follow first. Any signed-in user can read
+ * anyone's list: every account is public in v1. The username is matched ignoring capitals, as in
+ * `GET /api/v1/users/{username}`.
+ *
+ * The list is paged (conventions 4.6). Following `nextCursor` to the last page shows nobody twice
+ * and skips nobody who stays in the list the whole time. Someone who follows in the meantime
+ * appears only when the list is read again from the first page.
+ *
+ * The checks run in this order: the session (`401`), `limit` and `cursor` (`400`), then the
+ * username (`404`).
+ *
+ */
+export const listFollowing = <ThrowOnError extends boolean = false>(options: Options<ListFollowingData, ThrowOnError>): RequestResult<ListFollowingResponses, ListFollowingErrors, ThrowOnError> => (options.client ?? client).get<ListFollowingResponses, ListFollowingErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/users/{username}/following',
+    ...options
+});
+
+/**
+ * Unfollow a user
+ *
+ * The signed-in user stops following the user with this id, at once. The follower is always the
+ * caller. Afterwards the caller doesn't follow this id, so the answer is `204` also when they
+ * didn't follow it before, when it is their own id, and when no user has it: the request is safe
+ * to repeat. Whether the other user follows the caller doesn't change.
+ *
+ */
+export const unfollowUser = <ThrowOnError extends boolean = false>(options: Options<UnfollowUserData, ThrowOnError>): RequestResult<UnfollowUserResponses, UnfollowUserErrors, ThrowOnError> => (options.client ?? client).delete<UnfollowUserResponses, UnfollowUserErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me/following/{userId}',
+    ...options
+});
+
+/**
+ * Follow a user
+ *
+ * The signed-in user follows the user with this id, at once: every account is public in v1. The
+ * follower is always the caller, whose identity comes from the session: the request has no body,
+ * and no operation of this API changes whom another user follows. Following works in one
+ * direction: it doesn't make the other user follow the caller.
+ *
+ * Following someone the caller already follows is a success too (`204`) and changes nothing, so
+ * the request is safe to repeat.
+ *
+ * The checks run in this order: the session (`401`), the id (`400`), the caller's own id (`409`),
+ * then the user (`404`).
+ *
+ */
+export const followUser = <ThrowOnError extends boolean = false>(options: Options<FollowUserData, ThrowOnError>): RequestResult<FollowUserResponses, FollowUserErrors, ThrowOnError> => (options.client ?? client).put<FollowUserResponses, FollowUserErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'SESSION',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/me/following/{userId}',
     ...options
 });

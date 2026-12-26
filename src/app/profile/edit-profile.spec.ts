@@ -2,6 +2,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component } from '@angular/core';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { fireEvent, render, screen } from '@testing-library/angular';
+import { Auth } from '../core/auth/auth';
 import { provideApi } from '../core/provide-api';
 import { EditProfile } from './edit-profile';
 import { Profile } from './profile';
@@ -142,7 +143,10 @@ describe('EditProfile', () => {
   });
 
   it('sends null for an emptied field, and the profile shows nothing in its place', async () => {
-    const { http } = await open();
+    const { http, view } = await open();
+    const signedIn = view.fixture.debugElement.injector.get(Auth).load();
+    await answerRead(http, ada);
+    await signedIn;
 
     type('Display name', '   ');
     type('Bio', '');
@@ -152,7 +156,8 @@ describe('EditProfile', () => {
     expect(body).toEqual({ displayName: null, bio: null });
     patch.flush(neverEdited);
     await showProfile(http, {});
-    expect(screen.getByRole('article').textContent.trim()).toBe('ada');
+    // Ada's own profile: nothing but the username and the link.
+    expect(screen.getByRole('article').textContent.trim()).toBe('adaEdit profile');
   });
 
   it.each([
