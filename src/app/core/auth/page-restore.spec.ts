@@ -112,6 +112,11 @@ describe('a restored page on screen', () => {
         provideRouter([
           { path: 'private', component: Private, canActivate: [authGuard] },
           { path: 'welcome', component: Public },
+          {
+            path: 'broken',
+            canActivate: [authGuard],
+            loadComponent: () => Promise.reject(new Error('the page code did not load')),
+          },
           sessionUnavailableRoute,
         ]),
         { provide: LoginRedirect, useValue: login },
@@ -206,19 +211,60 @@ describe('a restored page on screen', () => {
     expect(login.start).not.toHaveBeenCalled();
   });
 
-  it('starts login when a restored page has no active route and the check answers 401', async () => {
-    const { http, login, router, settle } = await start();
-    // A signed-out visitor opened a private address: the guard refused it, so no page is there.
-    const navigation = router.navigateByUrl('/private');
-    (await nextMeRequest(http)).flush({}, unauthorized);
+  // A signed-out visitor opened a private address: the guard refused it, so no page is there.
+  async function restoreWithNoRoute() {
+    const view = await start();
+    const navigation = view.router.navigateByUrl('/private');
+    (await nextMeRequest(view.http)).flush({}, unauthorized);
     await navigation;
-    login.start.mockClear();
+    view.login.start.mockClear();
+    const address = view.location.path();
 
     pageshow(true);
-    (await nextMeRequest(http)).flush({}, unauthorized);
+    return { ...view, address, check: await nextMeRequest(view.http) };
+  }
+
+  it('starts login when a restored page has no active route and the check answers 401', async () => {
+    const { check, login, settle } = await restoreWithNoRoute();
+
+    check.flush({}, unauthorized);
     await settle();
 
     expect(login.start).toHaveBeenCalledOnce();
+  });
+
+  it('reloads when a restored page has no active route and the check answers 200', async () => {
+    const { check, reload, settle } = await restoreWithNoRoute();
+
+    check.flush(user);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
+    expect(header()).toBeNull();
+  });
+
+  it('reloads a restored page whose code failed to load, even for the same user', async () => {
+    const { http, reload, router, settle } = await start();
+    const navigation = router.navigateByUrl('/broken');
+    (await nextMeRequest(http)).flush(user);
+    await expect(navigation).rejects.toThrow('did not load');
+
+    pageshow(true);
+    (await nextMeRequest(http)).flush(user);
+    await settle();
+
+    expect(reload.start).toHaveBeenCalledOnce();
+  });
+
+  it('shows the error with Try again, at the same address, when a restored page has no active route and the check fails', async () => {
+    const { address, check, location, login } = await restoreWithNoRoute();
+
+    check.flush({}, unavailable);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('could not check');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(location.path()).toBe(address);
+    expect(login.start).not.toHaveBeenCalled();
   });
 
   it('starts login when the check of a restored session error page answers 401', async () => {
