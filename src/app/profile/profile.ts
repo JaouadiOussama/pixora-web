@@ -5,11 +5,12 @@ import { map } from 'rxjs';
 import { getUserProfile, type UserProfile } from '../api';
 import { Auth } from '../core/auth/auth';
 import { Avatar } from '../shared/ui/avatar';
+import { FollowButton } from './follow-button';
 
 /** A user's public profile, read by the username in the address (`/u/<username>`). */
 @Component({
   selector: 'app-profile',
-  imports: [Avatar, RouterLink],
+  imports: [Avatar, FollowButton, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     section {
@@ -61,6 +62,8 @@ import { Avatar } from '../shared/ui/avatar';
               }
               @if (user.id === auth.user()?.id) {
                 <a class="button" routerLink="/profile/edit">Edit profile</a>
+              } @else {
+                <app-follow-button [user]="user" />
               }
             </article>
           } @else {
