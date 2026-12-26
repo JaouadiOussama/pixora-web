@@ -124,8 +124,8 @@ export type PhotoUpload = {
 };
 
 /**
- * What anyone signed in can see of a user. It has no email (private) and no counts. Optional
- * fields are omitted when the user has not set them (conventions 4.3).
+ * What anyone signed in can see of a user. It has no email (private) and no post count yet.
+ * Optional fields are omitted when the user has not set them (conventions 4.3).
  *
  */
 export type UserProfile = {
@@ -146,6 +146,59 @@ export type UserProfile = {
      */
     bio?: string;
     photo?: Photo;
+    /**
+     * `true` when the signed-in user follows this person. `false` on the caller's own profile.
+     * It says nothing about the other direction: whether this person follows the caller.
+     *
+     */
+    followedByMe: boolean;
+    /**
+     * How many people follow this person: the exact number at the time of the read, `0` included.
+     * The app formats it.
+     *
+     */
+    followerCount: number;
+    /**
+     * How many people this person follows: the exact number at the time of the read, `0`
+     * included. The app formats it.
+     *
+     */
+    followingCount: number;
+};
+
+/**
+ * A user in a list: what it takes to show them and open their profile. Optional fields are
+ * omitted when the user has not set them (conventions 4.3).
+ *
+ */
+export type UserSummary = {
+    /**
+     * The user's id. Treat it as an opaque string.
+     */
+    id: string;
+    /**
+     * The username in lower case.
+     */
+    username: string;
+    /**
+     * The name the user chose to show. Absent until they set one.
+     */
+    displayName?: string;
+    photo?: Photo;
+};
+
+/**
+ * One page of a list of users (conventions 4.6).
+ */
+export type UserPage = {
+    /**
+     * The users on this page, in the list's order. `[]` when there is nobody.
+     */
+    items: Array<UserSummary>;
+    /**
+     * Send it as `cursor` to get the next page. Absent on the last page.
+     */
+    nextCursor?: string;
 };
 
 /**
@@ -200,6 +253,28 @@ export type FieldError = {
      */
     message?: string;
 };
+
+/**
+ * The `id` of the user to follow or unfollow, as their profile gives it.
+ */
+export type UserId = string;
+
+/**
+ * The user's username, in any capitals.
+ */
+export type Username = string;
+
+/**
+ * The most items the page can hold.
+ */
+export type Limit = number;
+
+/**
+ * The `nextCursor` of the page before, exactly as received; absent for the first page. It is
+ * opaque: clients never build or parse it.
+ *
+ */
+export type Cursor = string;
 
 export type GetCurrentUserData = {
     body?: never;
@@ -469,7 +544,7 @@ export type GetUserProfileData = {
     body?: never;
     path: {
         /**
-         * The username of the profile to read, in any capitals.
+         * The user's username, in any capitals.
          */
         username: string;
     };
@@ -510,3 +585,237 @@ export type GetUserProfileResponses = {
 };
 
 export type GetUserProfileResponse = GetUserProfileResponses[keyof GetUserProfileResponses];
+
+export type ListFollowersData = {
+    body?: never;
+    path: {
+        /**
+         * The user's username, in any capitals.
+         */
+        username: string;
+    };
+    query?: {
+        /**
+         * The most items the page can hold.
+         */
+        limit?: number;
+        /**
+         * The `nextCursor` of the page before, exactly as received; absent for the first page. It is
+         * opaque: clients never build or parse it.
+         *
+         */
+        cursor?: string;
+    };
+    url: '/api/v1/users/{username}/followers';
+};
+
+export type ListFollowersErrors = {
+    /**
+     * `limit` isn't a number from 1 to 100, or `cursor` can't be read. There is no `errors`: no field
+     * of a body is wrong.
+     *
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * No account has this username. The body says nothing else about any user.
+     */
+    404: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type ListFollowersError = ListFollowersErrors[keyof ListFollowersErrors];
+
+export type ListFollowersResponses = {
+    /**
+     * One page of the list.
+     */
+    200: UserPage;
+};
+
+export type ListFollowersResponse = ListFollowersResponses[keyof ListFollowersResponses];
+
+export type ListFollowingData = {
+    body?: never;
+    path: {
+        /**
+         * The user's username, in any capitals.
+         */
+        username: string;
+    };
+    query?: {
+        /**
+         * The most items the page can hold.
+         */
+        limit?: number;
+        /**
+         * The `nextCursor` of the page before, exactly as received; absent for the first page. It is
+         * opaque: clients never build or parse it.
+         *
+         */
+        cursor?: string;
+    };
+    url: '/api/v1/users/{username}/following';
+};
+
+export type ListFollowingErrors = {
+    /**
+     * `limit` isn't a number from 1 to 100, or `cursor` can't be read. There is no `errors`: no field
+     * of a body is wrong.
+     *
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * No account has this username. The body says nothing else about any user.
+     */
+    404: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type ListFollowingError = ListFollowingErrors[keyof ListFollowingErrors];
+
+export type ListFollowingResponses = {
+    /**
+     * One page of the list.
+     */
+    200: UserPage;
+};
+
+export type ListFollowingResponse = ListFollowingResponses[keyof ListFollowingResponses];
+
+export type UnfollowUserData = {
+    body?: never;
+    path: {
+        /**
+         * The `id` of the user to follow or unfollow, as their profile gives it.
+         */
+        userId: string;
+    };
+    query?: never;
+    url: '/api/v1/me/following/{userId}';
+};
+
+export type UnfollowUserErrors = {
+    /**
+     * The `userId` in the path is not a UUID.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type UnfollowUserError = UnfollowUserErrors[keyof UnfollowUserErrors];
+
+export type UnfollowUserResponses = {
+    /**
+     * The caller doesn't follow this user.
+     */
+    204: void;
+};
+
+export type UnfollowUserResponse = UnfollowUserResponses[keyof UnfollowUserResponses];
+
+export type FollowUserData = {
+    body?: never;
+    path: {
+        /**
+         * The `id` of the user to follow or unfollow, as their profile gives it.
+         */
+        userId: string;
+    };
+    query?: never;
+    url: '/api/v1/me/following/{userId}';
+};
+
+export type FollowUserErrors = {
+    /**
+     * The `userId` in the path is not a UUID.
+     */
+    400: Problem;
+    /**
+     * The request has no valid session. The gateway never redirects `/api**` requests.
+     */
+    401: Problem;
+    /**
+     * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
+     */
+    403: Problem;
+    /**
+     * No user has this id.
+     */
+    404: Problem;
+    /**
+     * The `userId` is the caller's own id. Nothing changes.
+     */
+    409: Problem;
+    /**
+     * The caller is rate limited by the gateway.
+     */
+    429: Problem;
+    /**
+     * An unexpected error. The response never carries internal details.
+     */
+    500: Problem;
+    /**
+     * A dependency of the service is unavailable.
+     */
+    503: Problem;
+};
+
+export type FollowUserError = FollowUserErrors[keyof FollowUserErrors];
+
+export type FollowUserResponses = {
+    /**
+     * The caller follows this user.
+     */
+    204: void;
+};
+
+export type FollowUserResponse = FollowUserResponses[keyof FollowUserResponses];

@@ -1,11 +1,20 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { render, screen } from '@testing-library/angular';
+import type { UserProfile } from '../api';
 import { Auth } from '../core/auth/auth';
 import { provideApi } from '../core/provide-api';
 import { Profile } from './profile';
 
-const sara = { id: 'u-2', username: 'sara.k', displayName: 'Sara K.', bio: 'Street photography.' };
+const sara: UserProfile = {
+  id: 'u-2',
+  username: 'sara.k',
+  displayName: 'Sara K.',
+  bio: 'Street photography.',
+  followedByMe: false,
+  followerCount: 0,
+  followingCount: 0,
+};
 const problem = { title: 'Not Found', status: 404, code: 'PROFILE_NOT_FOUND' };
 
 async function setup(path: string) {
