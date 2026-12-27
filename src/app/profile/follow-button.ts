@@ -1,10 +1,19 @@
-import { ChangeDetectionStrategy, Component, input, linkedSignal, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  model,
+  signal,
+} from '@angular/core';
 import { followUser, unfollowUser, type UserProfile } from '../api';
 
 /**
  * Follows or unfollows someone else. The label changes at once and goes back if the call fails.
- * The state is for one profile: the profile page makes a new button for each profile it loads,
- * so a late answer can't touch the next one.
+ * The page owns `following`, to move its follower count with it. It makes a new button for each
+ * profile it loads, and a button that is gone leaves the state alone, so a late answer can't touch
+ * the next profile.
  */
 @Component({
   selector: 'app-follow-button',
@@ -35,10 +44,11 @@ import { followUser, unfollowUser, type UserProfile } from '../api';
 export class FollowButton {
   readonly user = input.required<UserProfile>();
 
-  protected readonly following = linkedSignal(() => this.user().followedByMe);
+  readonly following = model.required<boolean>();
   protected readonly error = signal('');
   /** Not `disabled` on the button, which would lose the keyboard focus. */
   #running = false;
+  readonly #destroyRef = inject(DestroyRef);
 
   protected async toggle(): Promise<void> {
     if (this.#running) {
@@ -54,7 +64,7 @@ export class FollowButton {
     const { response } = await call({ path: { userId: id } });
     this.#running = false;
 
-    if (response?.ok) {
+    if (response?.ok || this.#destroyRef.destroyed) {
       return;
     }
     this.following.set(!follow);

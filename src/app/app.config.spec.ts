@@ -40,7 +40,14 @@ async function answer(http: HttpTestingController, url: string, body: object) {
 
 async function showsProfile(http: HttpTestingController, username: string, displayName: string) {
   await answer(http, '/api/v1/me', ada);
-  await answer(http, `/api/v1/users/${username}`, { id: 'u-2', username, displayName });
+  await answer(http, `/api/v1/users/${username}`, {
+    id: 'u-2',
+    username,
+    displayName,
+    followedByMe: false,
+    followerCount: 0,
+    followingCount: 0,
+  });
   expect(await screen.findByRole('heading', { level: 1, name: displayName })).toBeTruthy();
 }
 

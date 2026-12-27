@@ -15,6 +15,13 @@ const sara: UserProfile = {
   followerCount: 0,
   followingCount: 0,
 };
+const tom: UserProfile = {
+  id: 'u-3',
+  username: 'tom_87',
+  followedByMe: false,
+  followerCount: 0,
+  followingCount: 0,
+};
 const problem = { title: 'Not Found', status: 404, code: 'PROFILE_NOT_FOUND' };
 
 async function setup(path: string) {
@@ -70,12 +77,14 @@ describe('Profile', () => {
   it('shows only the username and the default photo when there is no display name or bio', async () => {
     const { http } = await setup('/u/tom_87');
 
-    (await request(http, '/api/v1/users/tom_87')).flush({ id: 'u-3', username: 'tom_87' });
+    (await request(http, '/api/v1/users/tom_87')).flush(tom);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'tom_87' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Profile photo of tom_87' })).toBeTruthy();
-    // Nothing but the username and the button.
-    expect(screen.getByRole('article').textContent.trim()).toBe('tom_87 Follow');
+    // Nothing but the username, the counts and the button.
+    expect(screen.getByRole('article').textContent.trim()).toMatch(
+      /^tom_87\s*0 followers 0 following\s*Follow$/,
+    );
   });
 
   it('shows the username the API returns when the address has other capitals', async () => {
@@ -123,19 +132,19 @@ describe('Profile', () => {
     await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
 
     await router.navigateByUrl('/u/tom_87');
-    (await request(http, '/api/v1/users/tom_87')).flush({ id: 'u-3', username: 'tom_87' });
+    (await request(http, '/api/v1/users/tom_87')).flush(tom);
 
     expect(await screen.findByRole('heading', { level: 1, name: 'tom_87' })).toBeTruthy();
     expect(screen.queryByText('Sara K.')).toBeNull();
   });
 
-  it('shows no counts or posts', async () => {
+  it('shows no post count and no list of posts', async () => {
     const { http } = await setup('/u/sara.k');
 
     (await request(http, '/api/v1/users/sara.k')).flush(sara);
     await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
 
-    expect(screen.queryByText(/posts|followers|following/i)).toBeNull();
+    expect(screen.queryByText(/posts?/i)).toBeNull();
     expect(screen.queryByRole('list')).toBeNull();
   });
 

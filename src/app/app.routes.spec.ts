@@ -99,6 +99,9 @@ describe('routes', () => {
       id: 'u-1',
       username: 'ada',
       displayName: 'Ada L.',
+      followedByMe: false,
+      followerCount: 0,
+      followingCount: 0,
     });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Ada L.' })).toBeTruthy();
@@ -115,6 +118,9 @@ describe('routes', () => {
       id: 'u-2',
       username: 'sara.k',
       displayName: 'Sara K.',
+      followedByMe: false,
+      followerCount: 0,
+      followingCount: 0,
     });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Sara K.' })).toBeTruthy();
@@ -170,6 +176,9 @@ describe('routes', () => {
       id: 'u-2',
       username: 'sara.k',
       displayName: 'Sara K.',
+      followedByMe: false,
+      followerCount: 0,
+      followingCount: 0,
     });
     await screen.findByRole('heading', { level: 1, name: 'Sara K.' });
 
@@ -189,6 +198,9 @@ describe('routes', () => {
       id: 'u-3',
       username: 'ali',
       displayName: 'Ali B.',
+      followedByMe: false,
+      followerCount: 0,
+      followingCount: 0,
     });
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Ali B.' })).toBeTruthy();
