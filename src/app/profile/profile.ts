@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, resource } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, linkedSignal, resource } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -30,6 +30,12 @@ import { FollowButton } from './follow-button';
     .username {
       color: var(--pixora-muted);
     }
+    .counts {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0 1rem;
+    }
     .bio {
       white-space: pre-wrap;
     }
@@ -60,10 +66,15 @@ import { FollowButton } from './follow-button';
               @if (user.bio) {
                 <p class="bio" dir="auto">{{ user.bio }}</p>
               }
+              @let followers = followersOf(user);
+              <p class="counts">
+                <span>{{ inEnglish(followers) }} follower{{ followers === 1 ? '' : 's' }}</span
+                >&ngsp;<span>{{ inEnglish(user.followingCount) }} following</span>
+              </p>
               @if (user.id === auth.user()?.id) {
                 <a class="button" routerLink="/profile/edit">Edit profile</a>
               } @else {
-                <app-follow-button [user]="user" />
+                <app-follow-button [user]="user" [(following)]="following" />
               }
             </article>
           } @else {
@@ -103,4 +114,19 @@ export class Profile {
       throw new Error('The profile could not be loaded.');
     },
   });
+
+  /** Whether you follow the person shown. The button changes it; loading a profile resets it. */
+  protected readonly following = linkedSignal(
+    () => this.profile.hasValue() && this.profile.value().followedByMe,
+  );
+
+  /** The loaded count, moved by what the button has changed since, so it goes back with it. */
+  protected followersOf(user: UserProfile): number {
+    return user.followerCount + Number(this.following()) - Number(user.followedByMe);
+  }
+
+  /** The full number with commas, whatever the browser's language is. */
+  protected inEnglish(count: number): string {
+    return count.toLocaleString('en-US');
+  }
 }

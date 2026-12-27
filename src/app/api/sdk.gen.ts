@@ -64,9 +64,10 @@ export const getCurrentUser = <ThrowOnError extends boolean = false>(options?: O
  * passes the checks and changes the profile returns the new `ETag`.
  *
  * The checks run in this order, and the first one that fails answers: the session (`401`), the
- * content type (`415`), a body that cannot be read (`400` `BAD_REQUEST`), the `If-Match` header
- * (`428`, then `412`), then the fields (`400` `VALIDATION_FAILED`). So a stale tab gets `412`, not
- * field errors for an edit it could not save anyway (conventions 4.6).
+ * CSRF token (`403`), the size of the body (`413`), the content type (`415`), a body that cannot
+ * be read (`400` `BAD_REQUEST`), the `If-Match` header (`428`, then `412`), then the fields (`400`
+ * `VALIDATION_FAILED`). So a stale tab gets `412`, not field errors for an edit it could not save
+ * anyway (conventions 4.6).
  *
  */
 export const updateCurrentUser = <ThrowOnError extends boolean = false>(options: Options<UpdateCurrentUserData, ThrowOnError>): RequestResult<UpdateCurrentUserResponses, UpdateCurrentUserErrors, ThrowOnError> => (options.client ?? client).patch<UpdateCurrentUserResponses, UpdateCurrentUserErrors, ThrowOnError>({
@@ -121,11 +122,12 @@ export const removeProfilePhoto = <ThrowOnError extends boolean = false>(options
  * There is no `If-Match`: the photo is replaced as a whole, and the last save wins. The save does
  * change the `ETag` of `GET /api/v1/me`, so a `PATCH /api/v1/me` sent with an older one gets `412`.
  *
- * The checks run in this order: the session (`401`), the content type (`415`), the body (`400`
- * `BAD_REQUEST`, then `VALIDATION_FAILED`), the upload (`404`, `409`), a free processing slot
- * (`503`), then the file and the crop (`400`). Once processing has started, a save that is refused or
- * fails **uses up the upload**, so the client requests a new one. A `503` because processing is busy
- * does not: send the same request again after `Retry-After`.
+ * The checks run in this order: the session (`401`), the CSRF token (`403`), the size of the body
+ * (`413`), the content type (`415`), the body (`400` `BAD_REQUEST`, then `VALIDATION_FAILED`), the
+ * upload (`404`, `409`), a free processing slot (`503`), then the file and the crop (`400`). Once
+ * processing has started, a save that is refused or fails **uses up the upload**, so the client
+ * requests a new one. A `503` because processing is busy does not: send the same request again
+ * after `Retry-After`.
  *
  */
 export const setProfilePhoto = <ThrowOnError extends boolean = false>(options: Options<SetProfilePhotoData, ThrowOnError>): RequestResult<SetProfilePhotoResponses, SetProfilePhotoErrors, ThrowOnError> => (options.client ?? client).put<SetProfilePhotoResponses, SetProfilePhotoErrors, ThrowOnError>({

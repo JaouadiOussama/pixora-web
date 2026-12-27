@@ -83,6 +83,9 @@ async function showProfile(http: HttpTestingController, profile: object) {
   (await request(http, 'GET', '/api/v1/users/ada')).flush({
     id: 'u-1',
     username: 'ada',
+    followedByMe: false,
+    followerCount: 0,
+    followingCount: 0,
     ...profile,
   });
   await screen.findByRole('article');
@@ -156,8 +159,10 @@ describe('EditProfile', () => {
     expect(body).toEqual({ displayName: null, bio: null });
     patch.flush(neverEdited);
     await showProfile(http, {});
-    // Ada's own profile: nothing but the username and the link.
-    expect(screen.getByRole('article').textContent.trim()).toBe('adaEdit profile');
+    // Ada's own profile: nothing but the username, the counts and the link.
+    expect(screen.getByRole('article').textContent.trim()).toMatch(
+      /^ada\s*0 followers 0 following\s*Edit profile$/,
+    );
   });
 
   it.each([

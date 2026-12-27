@@ -350,6 +350,12 @@ export type UpdateCurrentUserErrors = {
      */
     412: Problem;
     /**
+     * The body is over 32 KB (32,768 bytes). The gateway refuses it, and the request never reaches
+     * the service. There is no `Retry-After`: sending the same body again can't work.
+     *
+     */
+    413: Problem;
+    /**
      * The `Content-Type` is not `application/merge-patch+json`. The `Accept-Patch` header says which patch format the operation accepts.
      */
     415: Problem;
@@ -456,6 +462,12 @@ export type SetProfilePhotoErrors = {
      */
     409: Problem;
     /**
+     * The body is over 32 KB (32,768 bytes). The gateway refuses it, and the request never reaches
+     * the service. There is no `Retry-After`: sending the same body again can't work.
+     *
+     */
+    413: Problem;
+    /**
      * The `Content-Type` is not `application/json`.
      */
     415: Problem;
@@ -509,6 +521,12 @@ export type CreateProfilePhotoUploadErrors = {
      * The gateway refused the write because the CSRF token is missing or invalid; the request never reached the service.
      */
     403: Problem;
+    /**
+     * The body is over 32 KB (32,768 bytes). The gateway refuses it, and the request never reaches
+     * the service. There is no `Retry-After`: sending the same body again can't work.
+     *
+     */
+    413: Problem;
     /**
      * The `Content-Type` is not `application/json`.
      */
