@@ -1,6 +1,6 @@
 # The build output is plain static files, so the build stage runs on the runner's own platform
 # (no QEMU) even when the image is built for arm64 too.
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
