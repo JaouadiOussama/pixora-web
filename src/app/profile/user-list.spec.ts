@@ -282,6 +282,32 @@ describe('Follower and following lists', () => {
     },
   );
 
+  it('moves the focus to the heading on "Try again" when nobody is shown yet', async () => {
+    const page = await open();
+    await page.fail(url('followers'), 503);
+    const button = screen.getByRole('button', { name: 'Try again' });
+    button.focus();
+
+    fireEvent.click(button);
+    await page.answer(url('followers'), { items: [ali] });
+
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
+  it('moves the focus to the last person shown on "Try again" for a later page', async () => {
+    const page = await open();
+    await page.answer(url('followers'), { items: [ali, sara], nextCursor: '2' });
+    scrollToEnd();
+    await page.fail(url('followers', 'ada', '2'), 503);
+    const button = screen.getByRole('button', { name: 'Try again' });
+    button.focus();
+
+    fireEvent.click(button);
+    await page.answer(url('followers', 'ada', '2'), { items: [tom] });
+
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: /sara\.k/ }));
+  });
+
   it('says the profile doesn\'t exist on a 404, with no "Try again"', async () => {
     const page = await open();
 
@@ -301,6 +327,9 @@ describe('Follower and following lists', () => {
     await page.fail(url('followers', 'ada', '2'), 401);
 
     expect(page.login.start).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(tryAgain()).toBeNull();
+    expect(loading()).not.toBeNull();
   });
 
   it.each([

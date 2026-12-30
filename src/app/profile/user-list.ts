@@ -6,6 +6,7 @@ import {
   inject,
   signal,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -47,7 +48,8 @@ class Pages {
       this.people.update((people) => [...people, ...data.items]);
       this.#cursor = data.nextCursor;
       this.state.set(data.nextCursor ? 'more' : 'complete');
-    } else {
+    } else if (response?.status !== 401) {
+      // On a 401 the login is starting: there is nothing to try again, so the loading sign stays.
       this.state.set(response?.status === 404 ? 'missing' : 'failed');
     }
   }
@@ -99,7 +101,7 @@ class Pages {
   `,
   template: `
     <section>
-      <h1>{{ list.heading }}</h1>
+      <h1 #title tabindex="-1">{{ list.heading }}</h1>
       @let shown = pages();
       @if (shown.state() === 'missing') {
         <p>This profile doesn't exist.</p>
@@ -108,7 +110,7 @@ class Pages {
         <ul>
           @for (person of shown.people(); track person.id) {
             <li>
-              <a [routerLink]="['/u', person.username]">
+              <a #link [routerLink]="['/u', person.username]">
                 <app-avatar [username]="person.username" [photo]="person.photo?.smallUrl" />
                 <span>
                   <span class="username">{{ person.username }}</span>
@@ -129,7 +131,7 @@ class Pages {
           }
           @case ('failed') {
             <p role="alert" class="error">The list could not be loaded.</p>
-            <button type="button" class="button" (click)="shown.load()">Try again</button>
+            <button type="button" class="button" (click)="retry()">Try again</button>
           }
           @case ('complete') {
             @if (!shown.people().length) {
@@ -156,6 +158,8 @@ export class UserList {
     { requireSync: true },
   );
   private readonly end = viewChild<ElementRef<Element>>('end');
+  private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
+  private readonly links = viewChildren<ElementRef<HTMLElement>>('link');
 
   constructor() {
     afterRenderEffect((onCleanup) => {
@@ -178,5 +182,13 @@ export class UserList {
         observer.disconnect();
       });
     });
+  }
+  /**
+   * The button goes away, so the focus first moves to what stays: the last person shown, before
+   * the ones to come, or the heading when there is nobody.
+   */
+  protected retry(): void {
+    (this.links().at(-1) ?? this.title()).nativeElement.focus();
+    void this.pages().load();
   }
 }
