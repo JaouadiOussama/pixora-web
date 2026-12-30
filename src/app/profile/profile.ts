@@ -36,6 +36,9 @@ import { FollowButton } from './follow-button';
       justify-content: center;
       gap: 0 1rem;
     }
+    .counts a {
+      color: var(--pixora-primary);
+    }
     .bio {
       white-space: pre-wrap;
     }
@@ -68,8 +71,11 @@ import { FollowButton } from './follow-button';
               }
               @let followers = followersOf(user);
               <p class="counts">
-                <span>{{ inEnglish(followers) }} follower{{ followers === 1 ? '' : 's' }}</span
-                >&ngsp;<span>{{ inEnglish(user.followingCount) }} following</span>
+                <a [routerLink]="['/u', user.username, 'followers']"
+                  >{{ inEnglish(followers) }} follower{{ followers === 1 ? '' : 's' }}</a
+                >&ngsp;<a [routerLink]="['/u', user.username, 'following']"
+                  >{{ inEnglish(user.followingCount) }} following</a
+                >
               </p>
               @if (user.id === auth.user()?.id) {
                 <a class="button" routerLink="/profile/edit">Edit profile</a>

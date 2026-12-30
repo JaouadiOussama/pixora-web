@@ -170,6 +170,6 @@ describe('Profile', () => {
     expect(shown.textContent).toBe(bio);
     expect(shown.children).toHaveLength(0);
     expect(getComputedStyle(shown).whiteSpace).toBe('pre-wrap');
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: /example\.com/ })).toBeNull();
   });
 });

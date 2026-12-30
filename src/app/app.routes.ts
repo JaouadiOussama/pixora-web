@@ -28,6 +28,20 @@ export const routes: Routes = [
     loadComponent: () => import('./profile/profile').then((m) => m.Profile),
   },
   {
+    path: 'u/:username/followers',
+    title: 'Followers · Pixora',
+    data: { list: 'followers' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./profile/user-list').then((m) => m.UserList),
+  },
+  {
+    path: 'u/:username/following',
+    title: 'Following · Pixora',
+    data: { list: 'following' },
+    canActivate: [authGuard],
+    loadComponent: () => import('./profile/user-list').then((m) => m.UserList),
+  },
+  {
     path: 'profile/edit',
     title: 'Edit profile · Pixora',
     canActivate: [authGuard],
