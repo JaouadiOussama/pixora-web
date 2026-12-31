@@ -17,7 +17,9 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
-import { type CurrentUserPatch, getCurrentUser, updateCurrentUser } from '../api';
+import { type CurrentUser, type CurrentUserPatch, getCurrentUser, updateCurrentUser } from '../api';
+import { Avatar } from '../shared/ui/avatar';
+import { PhotoEditor } from './photo-editor';
 import {
   bioRule,
   cleanText,
@@ -52,10 +54,10 @@ function check(field: Field, typed: string) {
   return problem && { kind: problem, message: messages[field][problem] };
 }
 
-/** The signed-in user's form for their display name and bio (`/profile/edit`). */
+/** Where the signed-in user changes their photo, display name and bio (`/profile/edit`). */
 @Component({
   selector: 'app-edit-profile',
-  imports: [FormField, FormRoot, RouterLink],
+  imports: [Avatar, FormField, FormRoot, PhotoEditor, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     section {
@@ -103,6 +105,8 @@ function check(field: Field, typed: string) {
       <h1>Edit profile</h1>
       @switch (current.status()) {
         @case ('resolved') {
+          <app-avatar [username]="current.value()?.username ?? ''" [photo]="photo()?.url" />
+          <app-photo-editor #editor (saved)="onPhotoSaved($event)" />
           <form [formRoot]="form">
             <label for="display-name">Display name</label>
             <input
@@ -133,7 +137,13 @@ function check(field: Field, typed: string) {
               <p role="alert" class="error">Your changes could not be saved. Try again.</p>
             }
             <div class="actions">
-              <button type="submit" class="button" [disabled]="form().submitting()">Save</button>
+              <button
+                type="submit"
+                class="button"
+                [disabled]="form().submitting() || editor.saving()"
+              >
+                Save
+              </button>
               @if (!form().submitting()) {
                 <a [routerLink]="['/u', current.value()?.username]">Cancel</a>
               }
@@ -167,6 +177,11 @@ export class EditProfile {
     },
   });
 
+  /** Kept apart from `current`: changing that would reset what is typed in the form. */
+  protected readonly photo = linkedSignal(() =>
+    this.current.hasValue() ? this.current.value().photo : undefined,
+  );
+
   readonly #model = linkedSignal(() => {
     const user = this.current.hasValue() ? this.current.value() : undefined;
     return { displayName: user?.displayName ?? '', bio: user?.bio ?? '' };
@@ -191,6 +206,11 @@ export class EditProfile {
   protected errorOf(field: Field): string | undefined {
     const state = this.form[field]();
     return state.touched() ? state.errors()[0]?.message : undefined;
+  }
+
+  protected onPhotoSaved({ user, etag }: { user: CurrentUser; etag: string | null }) {
+    this.photo.set(user.photo);
+    this.#etag = etag ?? this.#etag;
   }
 
   /** Does nothing if the user has left this page, or is on the way to another one. */

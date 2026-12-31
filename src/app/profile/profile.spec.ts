@@ -63,6 +63,14 @@ describe('Profile', () => {
     (await request(http, '/api/v1/users/sara.k')).flush(sara);
   });
 
+  it("shows another user's photo", async () => {
+    const photo = { url: '/media/sara/400.jpg', smallUrl: '/media/sara/128.jpg' };
+    await seenBy('u-9', { ...sara, photo });
+
+    const shown = screen.getByRole('img', { name: 'Profile photo of sara.k' });
+    expect(shown.getAttribute('src')).toBe(photo.url);
+  });
+
   it('shows the photo, display name, username and bio', async () => {
     const { http } = await setup('/u/sara.k');
 

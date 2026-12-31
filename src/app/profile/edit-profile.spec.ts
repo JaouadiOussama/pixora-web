@@ -1,7 +1,7 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
-import { fireEvent, render, screen } from '@testing-library/angular';
+import { fireEvent, render, screen, within } from '@testing-library/angular';
 import { Auth } from '../core/auth/auth';
 import { provideApi } from '../core/provide-api';
 import { EditProfile } from './edit-profile';
@@ -348,4 +348,162 @@ describe('EditProfile', () => {
 
     expect(router.url).toBe('/slow');
   });
+});
+
+describe('EditProfile photo', () => {
+  const oldPhoto = { url: '/media/old/400.jpg', smallUrl: '/media/old/128.jpg' };
+  const newPhoto = { url: '/media/new/400.jpg', smallUrl: '/media/new/128.jpg' };
+  const storage = 'http://s3.localhost:8333/uploads/profiles/p-1?X-Amz-Signature=abc';
+  const uploads = '/api/v1/me/photo/uploads';
+  const couldNotSave = 'Your photo could not be saved. Try again.';
+  const tooLarge = 'The photo must be 10 MB or smaller.';
+  const file = new File(['photo'], 'me.jpg', { type: 'image/jpeg' });
+  const withPhoto = { ...ada, photo: oldPhoto };
+  const unsupported =
+    "This photo can't be used. Choose another one, or save it as a JPEG and try again.";
+
+  let revoke = vi.fn();
+  beforeEach(() => {
+    // jsdom has no object URLs.
+    URL.createObjectURL = vi.fn(() => 'blob:preview');
+    URL.revokeObjectURL = revoke = vi.fn();
+  });
+
+  const input = () => screen.getByLabelText<HTMLInputElement>('Choose photo');
+  const shownPhoto = () =>
+    screen.getByRole('img', { name: 'Profile photo of ada' }).getAttribute('src');
+  const button = (name: 'Save' | 'Cancel') =>
+    within(screen.getByRole('group', { name: 'New photo' })).getByRole<HTMLButtonElement>(
+      'button',
+      { name },
+    );
+
+  function choose() {
+    fireEvent.change(input(), { target: { files: [file] } });
+    return screen.getByRole('img', { name: 'New photo preview' });
+  }
+
+  /** jsdom decodes nothing: says what the browser would, upright, once the preview has loaded. */
+  function load(preview: HTMLElement, width = 1600, height = 1200) {
+    Object.defineProperties(preview, {
+      naturalWidth: { value: width, configurable: true },
+      naturalHeight: { value: height, configurable: true },
+    });
+    fireEvent.load(preview);
+  }
+
+  async function chooseAndSave(width?: number, height?: number) {
+    load(choose(), width, height);
+    fireEvent.click(button('Save'));
+    await settle();
+  }
+
+  async function grantUpload(http: HttpTestingController) {
+    const upload = await request(http, 'POST', uploads);
+    upload.flush({ uploadId: 'p-1', url: storage });
+    return upload.request;
+  }
+
+  async function storeFile(http: HttpTestingController) {
+    const put = await request(http, 'PUT', storage);
+    put.flush('');
+    return put.request;
+  }
+
+  const setPhoto = (http: HttpTestingController) => request(http, 'PUT', '/api/v1/me/photo');
+
+  it.each([
+    ['a first photo', ada, 1600, 1200, { x: 200, y: 0, size: 1200 }],
+    ['a new one', withPhoto, 900, 1601, { x: 0, y: 350, size: 900 }],
+  ])('saves %s: shown here and on the profile', async (_case, user, width, height, crop) => {
+    document.cookie = 'XSRF-TOKEN=token';
+    const { http } = await open(user);
+    const saveText = () => screen.getAllByRole<HTMLButtonElement>('button', { name: 'Save' })[1];
+
+    type('Bio', 'Typed before');
+    await chooseAndSave(width, height);
+    expect([saveText(), button('Cancel'), input()].map((it) => it.disabled)).not.toContain(false);
+    expect(screen.getByRole('status').textContent).toContain('Saving photo…');
+    const upload = await grantUpload(http);
+    expect(upload.body).toEqual({ contentType: 'image/jpeg', size: file.size });
+    expect(upload.headers.get('X-XSRF-TOKEN')).toBe('token');
+    const put = await storeFile(http);
+    expect(put.body).toBe(file);
+    expect(put.headers.get('Content-Type')).toBe('image/jpeg');
+    expect(put.headers.has('X-XSRF-TOKEN')).toBe(false);
+    expect([put.credentials, put.withCredentials]).toEqual(['omit', false]);
+    const set = await setPhoto(http);
+    expect(set.request.body).toEqual({ uploadId: 'p-1', crop });
+    set.flush({ ...ada, photo: newPhoto }, { headers: { ETag: '"4"' } });
+    await settle();
+
+    expect(shownPhoto()).toBe(newPhoto.url);
+    expect(screen.queryByRole('group', { name: 'New photo' })).toBeNull();
+    expect(document.activeElement).toBe(input());
+    expect(field('Bio').value).toBe('Typed before');
+    save();
+    const { patch, body } = await sentPatch(http);
+    expect(body).toEqual({ bio: 'Typed before' });
+    expect(patch.request.headers.get('If-Match')).toBe('"4"');
+    patch.flush(ada);
+    await showProfile(http, { photo: newPhoto });
+    expect(shownPhoto()).toBe(newPhoto.url);
+  });
+
+  it('offers Save once the photo has loaded, and sends nothing on Cancel', async () => {
+    const { http } = await open(withPhoto);
+
+    const preview = choose();
+    expect(preview.getAttribute('src')).toBe('blob:preview');
+    expect(button('Save').disabled).toBe(true);
+    load(preview);
+    expect(button('Save').disabled).toBe(false);
+    fireEvent.click(button('Cancel'));
+    await settle();
+
+    expect(screen.queryByRole('group', { name: 'New photo' })).toBeNull();
+    expect(shownPhoto()).toBe(oldPhoto.url);
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+    expect(document.activeElement).toBe(input());
+    http.expectNone(uploads);
+  });
+
+  const refused = (code: string) => ({
+    code: 'VALIDATION_FAILED',
+    errors: [{ field: 'file', code }],
+  });
+
+  it.each([
+    ['upload', 400, refused('UNSUPPORTED_TYPE'), 'Choose a JPEG, PNG or WebP photo.'],
+    ['upload', 400, refused('TOO_LARGE'), tooLarge],
+    ['upload', 429, { code: 'TOO_MANY_REQUESTS' }, couldNotSave],
+    ['PUT', 403, '<Error />', couldNotSave],
+    ['set', 400, { code: 'PHOTO_UNSUPPORTED' }, unsupported],
+    ['set', 400, { code: 'UPLOAD_FILE_TOO_LARGE' }, tooLarge],
+    ['set', 503, { code: 'SERVICE_UNAVAILABLE' }, couldNotSave],
+    ['set', 0, null, couldNotSave],
+  ])(
+    'keeps the photo when the %s fails with %i %j, and can try again',
+    async (step, status, body, message) => {
+      const { http } = await open(withPhoto);
+
+      await chooseAndSave();
+      if (step !== 'upload') {
+        await grantUpload(http);
+      }
+      if (step === 'set') {
+        await storeFile(http);
+      }
+      const url = { upload: uploads, PUT: storage, set: '/api/v1/me/photo' }[step];
+      const failing = await request(http, step === 'upload' ? 'POST' : 'PUT', url ?? '');
+      failing.flush(body, { status, statusText: 'Error' });
+      await settle();
+
+      expect(screen.getByRole('alert').textContent.trim()).toBe(message);
+      expect(shownPhoto()).toBe(oldPhoto.url);
+      fireEvent.click(button('Save'));
+      await grantUpload(http);
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 });
