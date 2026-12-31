@@ -424,6 +424,7 @@ describe('EditProfile photo', () => {
     await chooseAndSave(width, height);
     expect([saveText(), button('Cancel'), input()].map((it) => it.disabled)).not.toContain(false);
     expect(screen.getByRole('status').textContent).toContain('Saving photo…');
+    expect(screen.queryByRole('link', { name: 'Cancel' })).toBeNull();
     const upload = await grantUpload(http);
     expect(upload.body).toEqual({ contentType: 'image/jpeg', size: file.size });
     expect(upload.headers.get('X-XSRF-TOKEN')).toBe('token');
@@ -466,6 +467,34 @@ describe('EditProfile photo', () => {
     expect(revoke).toHaveBeenCalledWith('blob:preview');
     expect(document.activeElement).toBe(input());
     http.expectNone(uploads);
+  });
+
+  it('offers no photo Save while the name or bio is saving', async () => {
+    const { http } = await open();
+    type('Bio', 'New');
+    save();
+    const { patch } = await sentPatch(http);
+
+    load(choose());
+    expect(button('Save').disabled).toBe(true);
+    patch.flush({}, { status: 503, statusText: 'Service Unavailable' });
+    await screen.findByRole('alert');
+
+    expect(button('Save').disabled).toBe(false);
+  });
+
+  it('leaves the page when the photo was saved to another account', async () => {
+    const { http, router } = await open();
+
+    await chooseAndSave();
+    await grantUpload(http);
+    await storeFile(http);
+    const other = { ...ada, id: 'u-2', photo: newPhoto };
+    (await setPhoto(http)).flush(other, { headers: { ETag: '"u-2-7"' } });
+    await settle();
+
+    expect(router.url).toBe('/');
+    http.expectNone({ method: 'PATCH', url: '/api/v1/me' });
   });
 
   const refused = (code: string) => ({

@@ -6,6 +6,7 @@ import {
   DestroyRef,
   inject,
   Injector,
+  input,
   output,
   signal,
 } from '@angular/core';
@@ -97,7 +98,7 @@ interface Chosen {
         <button
           type="button"
           class="button"
-          [disabled]="!photo.crop || saving()"
+          [disabled]="!photo.crop || saving() || busy()"
           (click)="save(photo, picker)"
         >
           Save
@@ -117,6 +118,8 @@ export class PhotoEditor {
   readonly #http = inject(HttpClient);
   readonly #injector = inject(Injector);
 
+  /** Whether the page is saving something else: saving it would close the page mid-upload. */
+  readonly busy = input(false);
   /** The profile with its new photo, and its new version for `If-Match`. */
   readonly saved = output<{ user: CurrentUser; etag: string | null }>();
   readonly saving = signal(false);

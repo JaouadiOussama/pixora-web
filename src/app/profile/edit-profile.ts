@@ -106,7 +106,7 @@ function check(field: Field, typed: string) {
       @switch (current.status()) {
         @case ('resolved') {
           <app-avatar [username]="current.value()?.username ?? ''" [photo]="photo()?.url" />
-          <app-photo-editor #editor (saved)="onPhotoSaved($event)" />
+          <app-photo-editor #editor [busy]="form().submitting()" (saved)="onPhotoSaved($event)" />
           <form [formRoot]="form">
             <label for="display-name">Display name</label>
             <input
@@ -144,7 +144,7 @@ function check(field: Field, typed: string) {
               >
                 Save
               </button>
-              @if (!form().submitting()) {
+              @if (!form().submitting() && !editor.saving()) {
                 <a [routerLink]="['/u', current.value()?.username]">Cancel</a>
               }
             </div>
@@ -209,6 +209,11 @@ export class EditProfile {
   }
 
   protected onPhotoSaved({ user, etag }: { user: CurrentUser; etag: string | null }) {
+    if (user.id !== this.current.value()?.id) {
+      // Someone else signed in from another tab: as in `#read()`, the guard of `/` handles it.
+      void this.#goTo('/');
+      return;
+    }
     this.photo.set(user.photo);
     this.#etag = etag ?? this.#etag;
   }
