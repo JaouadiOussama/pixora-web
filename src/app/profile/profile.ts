@@ -59,7 +59,7 @@ import { FollowButton } from './follow-button';
         @case ('resolved') {
           @if (profile.value(); as user) {
             <article>
-              <app-avatar [username]="user.username" />
+              <app-avatar [username]="user.username" [photo]="user.photo?.url" />
               @if (user.displayName) {
                 <h1 dir="auto">{{ user.displayName }}</h1>
                 <p class="username">{{ user.username }}</p>
