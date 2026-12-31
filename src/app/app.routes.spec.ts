@@ -217,4 +217,40 @@ describe('routes', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /ada/ })).toBeTruthy();
     expect(router.url).toBe('/');
   });
+
+  it.each([
+    { list: 'followers', title: 'Followers' },
+    { list: 'following', title: 'Following' },
+  ])('shows the $list list at its address, under its tab title', async ({ list, title }) => {
+    const { http, router } = await setup();
+
+    const navigation = router.navigateByUrl(`/u/sara.k/${list}`);
+    (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(user);
+    await navigation;
+    (await vi.waitFor(() => http.expectOne(`/api/v1/users/sara.k/${list}?limit=20`))).flush({
+      items: [{ id: 'u-3', username: 'ali' }],
+    });
+
+    expect(await screen.findByRole('link', { name: /ali/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeTruthy();
+    expect(document.title).toBe(`${title} · Pixora`);
+  });
+
+  it.each(['followers', 'following'])(
+    'starts the login and asks for no %s list when the visitor is signed out',
+    async (list) => {
+      const { http, router, login } = await setup();
+
+      const navigation = router.navigateByUrl(`/u/sara.k/${list}`);
+      (await vi.waitFor(() => http.expectOne('/api/v1/me'))).flush(problem, {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await navigation;
+
+      expect(login.start).toHaveBeenCalledOnce();
+      http.verify();
+      expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    },
+  );
 });

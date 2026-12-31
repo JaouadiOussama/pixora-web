@@ -87,6 +87,15 @@ describe('Follower and following counts', () => {
     expect(shows(following)).toBe(true);
   });
 
+  it.each([0, 12])('links both counts to their list, also at %i', async (count) => {
+    await open({ ...sara, followerCount: count, followingCount: count });
+
+    const followers = screen.getByRole('link', { name: `${String(count)} followers` });
+    const following = screen.getByRole('link', { name: `${String(count)} following` });
+    expect(followers.getAttribute('href')).toBe('/u/sara.k/followers');
+    expect(following.getAttribute('href')).toBe('/u/sara.k/following');
+  });
+
   it('shows "0 followers" and "0 following"', async () => {
     await open({ ...sara, followerCount: 0, followingCount: 0 });
 
