@@ -357,16 +357,21 @@ describe('EditProfile photo', () => {
   const uploads = '/api/v1/me/photo/uploads';
   const couldNotSave = 'Your photo could not be saved. Try again.';
   const tooLarge = 'The photo must be 10 MB or smaller.';
-  const file = new File(['photo'], 'me.jpg', { type: 'image/jpeg' });
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const file = new File([jpeg], 'me.jpg', { type: 'image/jpeg' });
+  const unsupportedType = 'Choose a JPEG, PNG or WebP photo.';
   const withPhoto = { ...ada, photo: oldPhoto };
   const unsupported =
     "This photo can't be used. Choose another one, or save it as a JPEG and try again.";
 
   let revoke = vi.fn();
+  /** Stands for the browser opening a file, which it can't do with a damaged one. */
+  let decode = vi.fn<() => Promise<void>>();
   beforeEach(() => {
-    // jsdom has no object URLs.
+    // jsdom has no object URLs and decodes no images.
     URL.createObjectURL = vi.fn(() => 'blob:preview');
     URL.revokeObjectURL = revoke = vi.fn();
+    HTMLImageElement.prototype.decode = decode = vi.fn(() => Promise.resolve());
   });
 
   const input = () => screen.getByLabelText<HTMLInputElement>('Choose photo');
@@ -378,9 +383,13 @@ describe('EditProfile photo', () => {
       { name },
     );
 
-  function choose() {
-    fireEvent.change(input(), { target: { files: [file] } });
-    return screen.getByRole('img', { name: 'New photo preview' });
+  const frame = () => screen.queryByRole('group', { name: 'New photo' });
+  const pick = (chosen: File) => fireEvent.change(input(), { target: { files: [chosen] } });
+
+  /** The preview shows once the file has been checked. */
+  function choose(chosen = file) {
+    pick(chosen);
+    return screen.findByRole('img', { name: 'New photo preview' });
   }
 
   /** jsdom decodes nothing: says what the browser would, upright, once the preview has loaded. */
@@ -393,7 +402,7 @@ describe('EditProfile photo', () => {
   }
 
   async function chooseAndSave(width?: number, height?: number) {
-    load(choose(), width, height);
+    load(await choose(), width, height);
     fireEvent.click(button('Save'));
     await settle();
   }
@@ -454,7 +463,7 @@ describe('EditProfile photo', () => {
   it('offers Save once the photo has loaded, and sends nothing on Cancel', async () => {
     const { http } = await open(withPhoto);
 
-    const preview = choose();
+    const preview = await choose();
     expect(preview.getAttribute('src')).toBe('blob:preview');
     expect(button('Save').disabled).toBe(true);
     load(preview);
@@ -475,7 +484,7 @@ describe('EditProfile photo', () => {
     save();
     const { patch } = await sentPatch(http);
 
-    load(choose());
+    load(await choose());
     expect(button('Save').disabled).toBe(true);
     patch.flush({}, { status: 503, statusText: 'Service Unavailable' });
     await screen.findByRole('alert');
@@ -503,7 +512,7 @@ describe('EditProfile photo', () => {
   });
 
   it.each([
-    ['upload', 400, refused('UNSUPPORTED_TYPE'), 'Choose a JPEG, PNG or WebP photo.'],
+    ['upload', 400, refused('UNSUPPORTED_TYPE'), unsupportedType],
     ['upload', 400, refused('TOO_LARGE'), tooLarge],
     ['upload', 429, { code: 'TOO_MANY_REQUESTS' }, couldNotSave],
     ['PUT', 403, '<Error />', couldNotSave],
@@ -535,4 +544,96 @@ describe('EditProfile photo', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     },
   );
+
+  const tenMegabytes = 10 * 1024 * 1024;
+
+  it.each([
+    ['a GIF', new File(['GIF89a'], 'me.gif', { type: 'image/gif' }), unsupportedType],
+    ['a text file named .jpg', new File(['Hi'], 'me.jpg', { type: 'image/jpeg' }), unsupportedType],
+    ['an empty file', new File([], 'me.jpg', { type: 'image/jpeg' }), unsupportedType],
+    ['a file over 10 MB', new File([jpeg, new Uint8Array(tenMegabytes)], 'me.jpg'), tooLarge],
+    ['a damaged photo', file, unsupported],
+  ])('refuses %s before any request, then takes a good photo', async (_case, bad, message) => {
+    const { http, view } = await open(withPhoto);
+    if (message === unsupported) {
+      decode.mockRejectedValueOnce(new DOMException('Invalid image', 'EncodingError'));
+    }
+
+    pick(bad);
+
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(message);
+    await view.fixture.whenStable();
+    expect(frame()).toBeNull();
+    expect(shownPhoto()).toBe(oldPhoto.url);
+    http.expectNone(uploads);
+    expect(revoke).toHaveBeenCalledTimes(message === unsupported ? 1 : 0);
+
+    await choose();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says a file that cannot be read cannot be used', async () => {
+    await open();
+    const unreadable = new File([jpeg], 'me.jpg');
+    unreadable.slice = () => {
+      throw new DOMException('Gone', 'NotReadableError');
+    };
+
+    pick(unreadable);
+
+    expect((await screen.findByRole('alert')).textContent.trim()).toBe(unsupported);
+    expect(frame()).toBeNull();
+  });
+
+  it('accepts a file of exactly 10 MB', async () => {
+    await open();
+
+    const largest = new File([jpeg, new Uint8Array(tenMegabytes - jpeg.length)], 'me.jpg');
+
+    expect(await choose(largest)).toBeTruthy();
+  });
+
+  it('sends a PNG named .jpg as a PNG', async () => {
+    const { http } = await open();
+    const signature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+    load(await choose(new File([signature], 'me.jpg', { type: 'image/jpeg' })));
+    fireEvent.click(button('Save'));
+
+    const upload = await grantUpload(http);
+    expect(upload.body).toEqual({ contentType: 'image/png', size: signature.length });
+    expect((await storeFile(http)).headers.get('Content-Type')).toBe('image/png');
+  });
+
+  it('takes the frame away while another file is checked', async () => {
+    await open();
+    load(await choose());
+
+    pick(new File(['GIF89a'], 'me.gif'));
+
+    await screen.findByRole('alert');
+    expect(frame()).toBeNull();
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+  });
+
+  it('ignores an earlier choice that finishes opening after a later one', async () => {
+    const { view } = await open();
+    let finishOpening: () => void = () => undefined;
+    decode.mockReturnValueOnce(new Promise<void>((resolve) => (finishOpening = resolve)));
+    pick(file);
+    await vi.waitFor(() => {
+      expect(decode).toHaveBeenCalled();
+    });
+    expect(frame()).toBeNull();
+
+    pick(new File(['GIF89a'], 'me.gif'));
+    await screen.findByRole('alert');
+    finishOpening();
+    await settle();
+    await view.fixture.whenStable();
+
+    expect(frame()).toBeNull();
+    expect(screen.getByRole('alert').textContent.trim()).toBe(unsupportedType);
+    expect(revoke).toHaveBeenCalledWith('blob:preview');
+  });
 });

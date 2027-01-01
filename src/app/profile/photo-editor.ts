@@ -18,6 +18,7 @@ import {
   type Problem,
   setProfilePhoto,
 } from '../api';
+import { checkPhotoFile, type PhotoType } from './photo-file';
 
 const notSaved = 'Your photo could not be saved. Try again.';
 const tooLarge = 'The photo must be 10 MB or smaller.';
@@ -49,8 +50,17 @@ function centredSquare({ naturalWidth, naturalHeight }: HTMLImageElement): Photo
   };
 }
 
+/** Rejects when the browser can't open the photo. */
+async function decode(url: string) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+}
+
 interface Chosen {
   file: File;
+  /** Found in the file's first bytes. */
+  type: PhotoType;
   preview: string;
   /** Known once the browser has loaded the preview. */
   crop?: PhotoCrop;
@@ -125,21 +135,49 @@ export class PhotoEditor {
   readonly saving = signal(false);
   protected readonly chosen = signal<Chosen | undefined>(undefined);
   protected readonly failure = signal('');
+  /** Counts the choices, so that a file checked late can't replace a newer one. */
+  #choice = 0;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.#choice++;
       this.#release();
     });
   }
 
-  protected choose(picker: HTMLInputElement) {
+  protected async choose(picker: HTMLInputElement) {
     const file = picker.files?.[0];
     // So that choosing the same file again is a change too.
     picker.value = '';
-    if (file) {
-      this.#release();
-      this.failure.set('');
-      this.chosen.set({ file, preview: URL.createObjectURL(file) });
+    if (!file) {
+      return;
+    }
+    const choice = ++this.#choice;
+    this.#release();
+    this.chosen.set(undefined);
+    this.failure.set('');
+    let preview: string | undefined;
+    let problem = 'PHOTO_UNSUPPORTED';
+    try {
+      const checked = await checkPhotoFile(file);
+      if ('problem' in checked) {
+        problem = checked.problem;
+      } else {
+        preview = URL.createObjectURL(file);
+        await decode(preview);
+        if (choice === this.#choice) {
+          this.chosen.set({ file, type: checked.type, preview });
+          return;
+        }
+      }
+    } catch {
+      // The file can't be read or opened.
+    }
+    if (preview) {
+      URL.revokeObjectURL(preview);
+    }
+    if (choice === this.#choice) {
+      this.failure.set(messageFor({ code: problem }));
     }
   }
 
@@ -160,22 +198,21 @@ export class PhotoEditor {
     );
   }
 
-  protected async save({ file, crop }: Chosen, picker: HTMLInputElement) {
+  protected async save({ file, type, crop }: Chosen, picker: HTMLInputElement) {
     if (!crop) {
       return;
     }
     this.saving.set(true);
     this.failure.set('');
     try {
-      const contentType = file.type;
       const { data: upload } = await createProfilePhotoUpload({
-        body: { contentType, size: file.size },
+        body: { contentType: type, size: file.size },
         throwOnError: true,
       });
       // The presigned URL is the permission: no cookies go to storage.
       await firstValueFrom(
         this.#http.put(upload.url, file, {
-          headers: { 'Content-Type': contentType },
+          headers: { 'Content-Type': type },
           credentials: 'omit',
           responseType: 'text',
         }),
