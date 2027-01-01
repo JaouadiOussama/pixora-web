@@ -19,6 +19,7 @@ import {
   setProfilePhoto,
 } from '../api';
 import { checkPhotoFile, type PhotoType } from './photo-file';
+import { PhotoFrame } from './photo-frame';
 
 const notSaved = 'Your photo could not be saved. Try again.';
 const tooLarge = 'The photo must be 10 MB or smaller.';
@@ -40,16 +41,6 @@ function messageFor(error: unknown): string {
   return codes.map((code) => messages.get(code ?? '')).find(Boolean) ?? notSaved;
 }
 
-/** The largest centred square, in pixels of the upright image, which is how a browser loads it. */
-function centredSquare({ naturalWidth, naturalHeight }: HTMLImageElement): PhotoCrop {
-  const size = Math.min(naturalWidth, naturalHeight);
-  return {
-    x: Math.floor((naturalWidth - size) / 2),
-    y: Math.floor((naturalHeight - size) / 2),
-    size,
-  };
-}
-
 /** Rejects when the browser can't open the photo. */
 async function decode(url: string) {
   const image = new Image();
@@ -62,13 +53,12 @@ interface Chosen {
   /** Found in the file's first bytes. */
   type: PhotoType;
   preview: string;
-  /** Known once the browser has loaded the preview. */
-  crop?: PhotoCrop;
 }
 
-/** Chooses a new profile photo, shows the square that will be kept, and saves it. */
+/** Chooses a new profile photo, lets the user frame it, and saves it. */
 @Component({
   selector: 'app-photo-editor',
+  imports: [PhotoFrame],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     :host,
@@ -80,12 +70,6 @@ interface Chosen {
       margin: 1rem 0;
       padding: 0;
       border: 0;
-    }
-    img {
-      width: 16rem;
-      max-width: 100%;
-      aspect-ratio: 1;
-      object-fit: cover;
     }
     [role='alert'] {
       color: var(--pixora-error);
@@ -104,12 +88,12 @@ interface Chosen {
     @if (chosen(); as photo) {
       <fieldset>
         <legend>New photo</legend>
-        <img #preview [src]="photo.preview" alt="New photo preview" (load)="loaded(preview)" />
+        <app-photo-frame #framing [src]="photo.preview" [disabled]="saving()" />
         <button
           type="button"
           class="button"
-          [disabled]="!photo.crop || saving() || busy()"
-          (click)="save(photo, picker)"
+          [disabled]="!framing.crop() || saving() || busy()"
+          (click)="save(photo, framing.crop(), picker)"
         >
           Save
         </button>
@@ -181,10 +165,6 @@ export class PhotoEditor {
     }
   }
 
-  protected loaded(preview: HTMLImageElement) {
-    this.chosen.update((photo) => photo && { ...photo, crop: centredSquare(preview) });
-  }
-
   protected discard(picker: HTMLInputElement) {
     this.#release();
     this.chosen.set(undefined);
@@ -198,7 +178,11 @@ export class PhotoEditor {
     );
   }
 
-  protected async save({ file, type, crop }: Chosen, picker: HTMLInputElement) {
+  protected async save(
+    { file, type }: Chosen,
+    crop: PhotoCrop | undefined,
+    picker: HTMLInputElement,
+  ) {
     if (!crop) {
       return;
     }

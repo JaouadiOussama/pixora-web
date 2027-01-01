@@ -365,6 +365,7 @@ describe('EditProfile photo', () => {
     "This photo can't be used. Choose another one, or save it as a JPEG and try again.";
 
   let revoke = vi.fn();
+  let capture = vi.fn();
   /** Stands for the browser opening a file, which it can't do with a damaged one. */
   let decode = vi.fn<() => Promise<void>>();
   beforeEach(() => {
@@ -372,6 +373,8 @@ describe('EditProfile photo', () => {
     URL.createObjectURL = vi.fn(() => 'blob:preview');
     URL.revokeObjectURL = revoke = vi.fn();
     HTMLImageElement.prototype.decode = decode = vi.fn(() => Promise.resolve());
+    // Nor does it capture pointers.
+    HTMLElement.prototype.setPointerCapture = capture = vi.fn();
   });
 
   const input = () => screen.getByLabelText<HTMLInputElement>('Choose photo');
@@ -475,6 +478,201 @@ describe('EditProfile photo', () => {
     expect(shownPhoto()).toBe(oldPhoto.url);
     expect(revoke).toHaveBeenCalledWith('blob:preview');
     expect(document.activeElement).toBe(input());
+    http.expectNone(uploads);
+  });
+
+  const zoom = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Zoom' });
+  const photoFrame = () => screen.getByRole('application', { name: 'Photo position' });
+  const zoomTo = (value: number) => fireEvent.input(zoom(), { target: { value } });
+  const press = (key: string) => fireEvent.keyDown(photoFrame(), { key });
+  const moveButton = (way: 'left' | 'right' | 'up' | 'down') =>
+    screen.getByRole<HTMLButtonElement>('button', { name: `Move ${way}` });
+
+  /** A frame of 300 screen pixels with the loaded photo in it. */
+  async function openFrame(width = 1600, height = 1200) {
+    const preview = await choose();
+    load(preview, width, height);
+    Object.defineProperty(photoFrame(), 'clientWidth', { value: 300 });
+    return preview;
+  }
+
+  /** Drags by screen pixels, with the mouse unless told otherwise. */
+  function drag(dx: number, dy: number, pointer: object = { pointerId: 1, pointerType: 'mouse' }) {
+    fireEvent.pointerDown(photoFrame(), { ...pointer, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(photoFrame(), { ...pointer, clientX: dx, clientY: dy });
+    return fireEvent.pointerUp(photoFrame(), pointer);
+  }
+
+  /** The part of the photo the frame shows, read from where the preview is drawn. */
+  function shownSquare({ style }: HTMLElement, photoWidth: number) {
+    const size = (photoWidth * 100) / parseFloat(style.width);
+    // `+ 0` turns -0 into 0.
+    const offset = (percent: string) => Math.round((-parseFloat(percent) * size) / 100) + 0;
+    return { x: offset(style.left), y: offset(style.top), size: Math.round(size) };
+  }
+
+  async function sentCrop(http: HttpTestingController) {
+    fireEvent.click(button('Save'));
+    await grantUpload(http);
+    await storeFile(http);
+    return ((await setPhoto(http)).request.body as { crop: object }).crop;
+  }
+
+  it.each([
+    ['a landscape photo, dragged', 1600, 1200, () => drag(30, 0), { x: 80, y: 0, size: 1200 }],
+    [
+      'a portrait photo, dragged by touch',
+      900,
+      1600,
+      () => drag(0, -30, { pointerId: 7, pointerType: 'touch' }),
+      { x: 0, y: 440, size: 900 },
+    ],
+    [
+      'a landscape photo, arrow key',
+      1600,
+      1200,
+      () => press('ArrowLeft'),
+      { x: 260, y: 0, size: 1200 },
+    ],
+    [
+      'a portrait photo, arrow key',
+      900,
+      1600,
+      () => press('ArrowDown'),
+      { x: 0, y: 305, size: 900 },
+    ],
+    [
+      'a landscape photo, Move left',
+      1600,
+      1200,
+      () => fireEvent.click(moveButton('left')),
+      { x: 260, y: 0, size: 1200 },
+    ],
+    [
+      'a landscape photo, Move right',
+      1600,
+      1200,
+      () => fireEvent.click(moveButton('right')),
+      { x: 140, y: 0, size: 1200 },
+    ],
+    [
+      'a portrait photo, Move up',
+      900,
+      1600,
+      () => fireEvent.click(moveButton('up')),
+      { x: 0, y: 395, size: 900 },
+    ],
+    [
+      'a portrait photo, Move down',
+      900,
+      1600,
+      () => fireEvent.click(moveButton('down')),
+      { x: 0, y: 305, size: 900 },
+    ],
+    ['a landscape photo, zoomed', 1600, 1200, () => zoomTo(2), { x: 500, y: 300, size: 600 }],
+    ['a portrait photo, zoomed', 900, 1600, () => zoomTo(3), { x: 300, y: 650, size: 300 }],
+  ])('sends the square shown: %s', async (_case, width, height, change, crop) => {
+    const { http } = await open();
+    const preview = await openFrame(width, height);
+
+    change();
+
+    await vi.waitFor(() => {
+      expect(shownSquare(preview, width)).toEqual(crop);
+    });
+    expect(await sentCrop(http)).toEqual(crop);
+  });
+
+  it('stays inside the photo at every edge and at the highest zoom', async () => {
+    const { http } = await open();
+    const preview = await openFrame();
+    zoomTo(Number(zoom().max));
+
+    drag(-9999, -9999);
+    await vi.waitFor(() => {
+      expect(shownSquare(preview, 1600)).toEqual({ x: 1300, y: 900, size: 300 });
+    });
+    drag(9999, 9999);
+    press('ArrowRight');
+    press('ArrowDown');
+
+    expect(await sentCrop(http)).toEqual({ x: 0, y: 0, size: 300 });
+  });
+
+  it('keeps the page from scrolling on an arrow key, but leaves a shortcut alone', async () => {
+    await open();
+    await openFrame();
+
+    // `false` says the browser's own action was prevented.
+    expect(press('ArrowDown')).toBe(false);
+    expect(fireEvent.keyDown(photoFrame(), { key: 'ArrowLeft', altKey: true })).toBe(true);
+  });
+
+  it('keeps hold of a drag that leaves the frame', async () => {
+    await open();
+    await openFrame();
+
+    fireEvent.pointerDown(photoFrame(), { pointerId: 5 });
+
+    expect(capture).toHaveBeenCalledWith(5);
+  });
+
+  it('follows one finger, and only while it is down', async () => {
+    const { http } = await open();
+    await openFrame();
+    const first = { pointerId: 1, pointerType: 'touch' };
+
+    fireEvent.pointerMove(photoFrame(), { ...first, clientX: 90 });
+    fireEvent.pointerDown(photoFrame(), { ...first, clientX: 0 });
+    drag(90, 0, { pointerId: 2, pointerType: 'touch' });
+    fireEvent.pointerMove(photoFrame(), { ...first, clientX: 30 });
+    fireEvent.pointerCancel(photoFrame(), first);
+    fireEvent.pointerMove(photoFrame(), { ...first, clientX: 90 });
+    fireEvent.pointerDown(photoFrame(), { ...first, button: 2, clientX: 0 });
+    fireEvent.pointerMove(photoFrame(), { ...first, clientX: 90 });
+    fireEvent.keyDown(photoFrame(), { key: 'ArrowLeft', altKey: true });
+
+    expect(await sentCrop(http)).toEqual({ x: 80, y: 0, size: 1200 });
+  });
+
+  it('holds the frame still while the photo is saved', async () => {
+    const { http } = await open();
+    const preview = await openFrame();
+    fireEvent.click(button('Save'));
+    await vi.waitFor(() => {
+      expect(zoom().disabled).toBe(true);
+    });
+
+    drag(30, 0);
+    press('ArrowLeft');
+
+    expect(moveButton('left').disabled).toBe(true);
+    expect(shownSquare(preview, 1600)).toEqual({ x: 200, y: 0, size: 1200 });
+    await grantUpload(http);
+  });
+
+  it('starts again from the centred square for another photo', async () => {
+    const { http } = await open();
+    await openFrame();
+    zoomTo(2);
+    drag(30, 30);
+
+    await openFrame();
+
+    expect(zoom().value).toBe('1');
+    expect(await sentCrop(http)).toEqual({ x: 200, y: 0, size: 1200 });
+  });
+
+  it('sends nothing on Cancel after moving and zooming', async () => {
+    const { http } = await open(withPhoto);
+    await openFrame();
+    zoomTo(2);
+    drag(30, 30);
+
+    fireEvent.click(button('Cancel'));
+    await settle();
+
+    expect(shownPhoto()).toBe(oldPhoto.url);
     http.expectNone(uploads);
   });
 
