@@ -9,14 +9,14 @@ import {
   zoomSquare,
 } from './crop';
 
-/** How far one press of an arrow key moves the photo, as a part of the frame. */
-const keyStep = 0.05;
-const arrows = new Map([
-  ['ArrowLeft', [-keyStep, 0]],
-  ['ArrowRight', [keyStep, 0]],
-  ['ArrowUp', [0, -keyStep]],
-  ['ArrowDown', [0, keyStep]],
-]);
+/** How far one press of an arrow key or a move button moves the photo, as a part of the frame. */
+const step = 0.05;
+const moves = [
+  { key: 'ArrowLeft', name: 'Move left', symbol: '←', right: -step, down: 0 },
+  { key: 'ArrowRight', name: 'Move right', symbol: '→', right: step, down: 0 },
+  { key: 'ArrowUp', name: 'Move up', symbol: '↑', right: 0, down: -step },
+  { key: 'ArrowDown', name: 'Move down', symbol: '↓', right: 0, down: step },
+];
 
 /** A square frame in which the user moves and zooms a photo. */
 @Component({
@@ -48,6 +48,18 @@ const arrows = new Map([
       margin: 0;
       color: var(--pixora-muted);
     }
+    .moves {
+      display: flex;
+      gap: 0.5rem;
+    }
+    button {
+      width: 2.75rem;
+      height: 2.75rem;
+      font: inherit;
+      cursor: pointer;
+      /* Quick taps move the photo, they don't zoom the page. */
+      touch-action: manipulation;
+    }
   `,
   template: `
     <div
@@ -77,7 +89,19 @@ const arrows = new Map([
         (load)="loaded(image)"
       />
     </div>
-    <p id="frame-help">Drag the photo, or use the arrow keys, to move it.</p>
+    <p id="frame-help">Drag the photo, or use the arrow keys or buttons, to move it.</p>
+    <div class="moves">
+      @for (to of moves; track to.key) {
+        <button
+          type="button"
+          [attr.aria-label]="to.name"
+          [disabled]="disabled()"
+          (click)="move(to.right, to.down)"
+        >
+          {{ to.symbol }}
+        </button>
+      }
+    </div>
     <label for="zoom">Zoom</label>
     <input
       #slider
@@ -110,6 +134,7 @@ export class PhotoFrame {
   });
 
   protected readonly maxZoom = maxZoom;
+  protected readonly moves = moves;
   protected readonly zoom = computed(() => {
     const framed = this.#framed();
     return framed ? Math.min(framed.photo.width, framed.photo.height) / framed.square.size : 1;
@@ -156,7 +181,7 @@ export class PhotoFrame {
       return;
     }
     this.#pointer = { id: pointerId, x: clientX, y: clientY };
-    this.#move((clientX - last.x) / frame.clientWidth, (clientY - last.y) / frame.clientWidth);
+    this.move((clientX - last.x) / frame.clientWidth, (clientY - last.y) / frame.clientWidth);
   }
 
   protected release({ pointerId }: PointerEvent) {
@@ -166,15 +191,14 @@ export class PhotoFrame {
   }
 
   protected press(event: KeyboardEvent) {
-    const move = arrows.get(event.key);
+    const to = moves.find(({ key }) => key === event.key);
     // With a modifier it is the browser's shortcut, such as Back.
-    if (!move || event.altKey || event.ctrlKey || event.metaKey) {
+    if (!to || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
     // Or the page scrolls.
     event.preventDefault();
-    const [right = 0, down = 0] = move;
-    this.#move(right, down);
+    this.move(to.right, to.down);
   }
 
   protected zoomTo(zoom: number) {
@@ -182,7 +206,7 @@ export class PhotoFrame {
   }
 
   /** Moves the photo by parts of the frame: the square goes the other way over the photo. */
-  #move(right: number, down: number) {
+  protected move(right: number, down: number) {
     this.#change((photo, square) =>
       moveSquare(photo, square, -right * square.size, -down * square.size),
     );

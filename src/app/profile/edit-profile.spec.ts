@@ -365,6 +365,7 @@ describe('EditProfile photo', () => {
     "This photo can't be used. Choose another one, or save it as a JPEG and try again.";
 
   let revoke = vi.fn();
+  let capture = vi.fn();
   /** Stands for the browser opening a file, which it can't do with a damaged one. */
   let decode = vi.fn<() => Promise<void>>();
   beforeEach(() => {
@@ -373,7 +374,7 @@ describe('EditProfile photo', () => {
     URL.revokeObjectURL = revoke = vi.fn();
     HTMLImageElement.prototype.decode = decode = vi.fn(() => Promise.resolve());
     // Nor does it capture pointers.
-    HTMLElement.prototype.setPointerCapture = vi.fn();
+    HTMLElement.prototype.setPointerCapture = capture = vi.fn();
   });
 
   const input = () => screen.getByLabelText<HTMLInputElement>('Choose photo');
@@ -484,6 +485,8 @@ describe('EditProfile photo', () => {
   const photoFrame = () => screen.getByRole('application', { name: 'Photo position' });
   const zoomTo = (value: number) => fireEvent.input(zoom(), { target: { value } });
   const press = (key: string) => fireEvent.keyDown(photoFrame(), { key });
+  const moveButton = (way: 'left' | 'right' | 'up' | 'down') =>
+    screen.getByRole<HTMLButtonElement>('button', { name: `Move ${way}` });
 
   /** A frame of 300 screen pixels with the loaded photo in it. */
   async function openFrame(width = 1600, height = 1200) {
@@ -538,6 +541,34 @@ describe('EditProfile photo', () => {
       () => press('ArrowDown'),
       { x: 0, y: 305, size: 900 },
     ],
+    [
+      'a landscape photo, Move left',
+      1600,
+      1200,
+      () => fireEvent.click(moveButton('left')),
+      { x: 260, y: 0, size: 1200 },
+    ],
+    [
+      'a landscape photo, Move right',
+      1600,
+      1200,
+      () => fireEvent.click(moveButton('right')),
+      { x: 140, y: 0, size: 1200 },
+    ],
+    [
+      'a portrait photo, Move up',
+      900,
+      1600,
+      () => fireEvent.click(moveButton('up')),
+      { x: 0, y: 395, size: 900 },
+    ],
+    [
+      'a portrait photo, Move down',
+      900,
+      1600,
+      () => fireEvent.click(moveButton('down')),
+      { x: 0, y: 305, size: 900 },
+    ],
     ['a landscape photo, zoomed', 1600, 1200, () => zoomTo(2), { x: 500, y: 300, size: 600 }],
     ['a portrait photo, zoomed', 900, 1600, () => zoomTo(3), { x: 300, y: 650, size: 300 }],
   ])('sends the square shown: %s', async (_case, width, height, change, crop) => {
@@ -566,6 +597,24 @@ describe('EditProfile photo', () => {
     press('ArrowDown');
 
     expect(await sentCrop(http)).toEqual({ x: 0, y: 0, size: 300 });
+  });
+
+  it('keeps the page from scrolling on an arrow key, but leaves a shortcut alone', async () => {
+    await open();
+    await openFrame();
+
+    // `false` says the browser's own action was prevented.
+    expect(press('ArrowDown')).toBe(false);
+    expect(fireEvent.keyDown(photoFrame(), { key: 'ArrowLeft', altKey: true })).toBe(true);
+  });
+
+  it('keeps hold of a drag that leaves the frame', async () => {
+    await open();
+    await openFrame();
+
+    fireEvent.pointerDown(photoFrame(), { pointerId: 5 });
+
+    expect(capture).toHaveBeenCalledWith(5);
   });
 
   it('follows one finger, and only while it is down', async () => {
@@ -597,6 +646,7 @@ describe('EditProfile photo', () => {
     drag(30, 0);
     press('ArrowLeft');
 
+    expect(moveButton('left').disabled).toBe(true);
     expect(shownSquare(preview, 1600)).toEqual({ x: 200, y: 0, size: 1200 });
     await grantUpload(http);
   });
